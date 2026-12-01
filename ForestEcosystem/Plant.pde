@@ -13,8 +13,9 @@ class Plant {
   }
 
   private void randomizeLocation() {
-    x = random(EcosystemConfig.MAP_WIDTH);
-    y = random(EcosystemConfig.MAP_HEIGHT);
+    PVector position = forestTerrain.landPosition(null);
+    x = position.x;
+    y = position.y;
   }
 
   void consume(long step) {

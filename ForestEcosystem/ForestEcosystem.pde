@@ -1,6 +1,7 @@
 // 담당 B. 실제 데이터 연결 시 A와 프로그램 진입점의 호출 순서를 맞춘다.
 import processing.event.MouseEvent;
 
+final ForestTerrain forestTerrain = new ForestTerrain();
 ViewDataSource viewDataSource;
 SimulationView simulationView;
 SimulationDataSource simulationDataSource;
@@ -45,5 +46,11 @@ void mouseWheel(MouseEvent event) {
 }
 
 void keyPressed() {
+  if (key == ESC) {
+    // Processing의 기본 Esc 종료 동작을 취소한다.
+    key = 0;
+    if (simulationView != null) simulationView.closeInterior();
+    return;
+  }
   if (key == 'r' || key == 'R') simulationView.camera.reset();
 }

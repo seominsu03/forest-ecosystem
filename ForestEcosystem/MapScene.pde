@@ -25,17 +25,26 @@ class MapScene {
     for (int i = 0; i < 65; i++) {
       float x = 4 + layout.nextFloat() * 192;
       float y = 5 + layout.nextFloat() * 140;
-      if (!isWater(x, y)) {
+      if (forestTerrain.isLand(x, y)) {
         positions.add(new PVector(x, y));
         kinds.add(layout.nextInt(decorations.length));
+      }
+    }
+    // 오른쪽 아래 숲은 색칠 대신 실제 나무 군락으로 구분한다.
+    for (float y = 83; y < 144; y += 4) {
+      for (float x = 137; x < 198; x += 4) {
+        float treeX = x + layout.nextFloat() * 1.4f - 0.7f;
+        float treeY = y + layout.nextFloat() * 1.4f - 0.7f;
+        if (!isWater(treeX, treeY)) {
+          positions.add(new PVector(treeX, treeY));
+          kinds.add(layout.nextBoolean() ? 0 : 1);
+        }
       }
     }
   }
 
   boolean isWaterTile(int column, int row) {
-    boolean lake = column >= 10 && column < 23 && row >= 7 && row < 18;
-    boolean river = column >= 22 && column < 40 && row >= 10 && row < 14;
-    return lake || river;
+    return forestTerrain.isWaterTile(column, row);
   }
 
   boolean isWater(float x, float y) {
@@ -62,14 +71,19 @@ class MapScene {
   }
 
   void drawDecorations() {
+    for (int i = 0; i < positions.size(); i++) drawDecoration(i);
+  }
+
+  void drawDecoration(int index) {
+    pushStyle();
     imageMode(CENTER);
-    for (int i = 0; i < positions.size(); i++) {
-      PVector position = positions.get(i);
-      PImage sprite = decorations[kinds.get(i)];
-      float spriteHeight = 4 * (float)sprite.height / sprite.width;
-      image(sprite, position.x, position.y - spriteHeight / 2 + 1, 4, spriteHeight);
-    }
-    imageMode(CORNER);
+    PVector position = positions.get(index);
+    int kind = kinds.get(index);
+    PImage sprite = decorations[kind];
+    float spriteWidth = (kind == 0 || kind == 1 || kind == 4) ? 6.0f : 4.0f;
+    float spriteHeight = spriteWidth * (float)sprite.height / sprite.width;
+    image(sprite, position.x, position.y - spriteHeight / 2 + 1, spriteWidth, spriteHeight);
+    popStyle();
   }
 
   void drawPlants(List<PlantSnapshot> plants) {

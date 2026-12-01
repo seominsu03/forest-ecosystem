@@ -81,6 +81,7 @@ class AnimalSprites {
     float size = animal.species == Species.VOLE ? 4.0f
       : animal.species == Species.HARE ? 4.8f : 5.8f;
     if (animal.species == Species.WATER_DEER) size = 5.4f;
+    size *= 1.5f;
     image(sprite, 0, -size * 0.12f, size, size);
     popMatrix();
     popStyle();

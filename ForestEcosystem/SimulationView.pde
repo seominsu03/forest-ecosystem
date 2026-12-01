@@ -2,6 +2,10 @@
 class SimulationView {
   final Camera2D camera = new Camera2D(0, 65, 900, 675, 200, 150);
   final MapScene scene;
+  final CaveScene cave = new CaveScene();
+  final ForestInterior forestInterior = new ForestInterior();
+  List<Long> caveIds = Collections.emptyList();
+  boolean cavePressed;
   final AnimalSprites animalSprites = new AnimalSprites();
   final String[] speciesNames = {"멧토끼", "대륙밭쥐", "노루", "고라니", "삵", "담비"};
   final int[] speciesColors = {
@@ -32,6 +36,9 @@ class SimulationView {
 
   void setSourceLabel(String label) {
     sourceLabel = label;
+    cave.open = false;
+    forestInterior.open = false;
+    cavePressed = false;
     controls.clearConnection();
     displayedState = null;
     selectedId = -1;
@@ -42,11 +49,18 @@ class SimulationView {
   void render(SimulationSnapshot snapshot, ViewDataSource source) {
     latest = Objects.requireNonNull(snapshot, "snapshot");
     currentSource = source;
+    caveIds = source instanceof CaveDataSource
+      ? ((CaveDataSource)source).caveAnimalIds() : Collections.<Long>emptyList();
+    cave.placements = source instanceof CaveDataSource
+      ? ((CaveDataSource)source).cavePlacements() : Collections.<CavePlacement>emptyList();
     controls.connect(snapshot, source);
     if (snapshot.state == SimulationState.READY) history.clear();
     else history.update(snapshot, source);
     if (snapshot.state == SimulationState.READY && displayedState != SimulationState.READY) {
       selectedId = -1;
+      cave.open = false;
+    forestInterior.open = false;
+      cavePressed = false;
       pressed = false;
       pressedTab = -1;
       controls.pressedButton = -1;
@@ -56,6 +70,9 @@ class SimulationView {
     displayedState = snapshot.state;
     if (displayedRun != snapshot.runId) {
       selectedId = -1;
+      cave.open = false;
+    forestInterior.open = false;
+      cavePressed = false;
       pressed = false;
       camera.reset();
       displayedRun = snapshot.runId;
@@ -71,15 +88,32 @@ class SimulationView {
     scale(camera.pixelsPerUnit());
     translate(-camera.centerX, -camera.centerY);
     scene.drawGround(snapshot.mapWidth, snapshot.mapHeight);
-    scene.drawDecorations();
     scene.drawPlants(snapshot.plants);
     AnimalSnapshot selected = selectedAnimal();
-    if (selected != null) drawVision(selected);
-    for (AnimalSnapshot animal : snapshot.animals) drawAnimal(animal);
+    cave.drawEntrance();
+    if (selected != null && !caveIds.contains(selected.id)
+      && !forestInterior.containsWorld(selected.x, selected.y)) drawVision(selected);
+    ArrayList<SceneDepth> layers = new ArrayList<SceneDepth>();
+    for (int i = 0; i < scene.positions.size(); i++) {
+      layers.add(new SceneDepth(scene.positions.get(i).y + 1, false, i));
+    }
+    for (int i = 0; i < snapshot.animals.size(); i++) {
+      AnimalSnapshot animal = snapshot.animals.get(i);
+      if (!caveIds.contains(animal.id) && !forestInterior.containsWorld(animal.x, animal.y)) {
+        layers.add(new SceneDepth(animal.y, true, i));
+      }
+    }
+    Collections.sort(layers);
+    for (SceneDepth item : layers) {
+      if (item.animal) drawAnimal(snapshot.animals.get(item.index));
+      else scene.drawDecoration(item.index);
+    }
     popMatrix();
     noClip();
     drawHeader(snapshot);
     drawPanel(selected);
+    cave.drawInterior(snapshot, caveIds, animalSprites, selectedId);
+    forestInterior.draw(snapshot, caveIds, scene, animalSprites, selectedId);
     popStyle();
   }
 
@@ -105,7 +139,7 @@ class SimulationView {
       noFill();
       stroke(255, 255, 245);
       strokeWeight(2 / camera.pixelsPerUnit());
-      ellipse(animal.x, animal.y, 6.8f, 6.8f);
+      ellipse(animal.x, animal.y, 10.2f, 10.2f);
     }
   }
 
@@ -164,34 +198,39 @@ class SimulationView {
       text("행동  " + actionName(selected.state), 920, 181);
       statBar("체력", selected.health, selected.maxHealth, 220, color(172, 81, 67));
       statBar("에너지", selected.energy, selected.maxEnergy, 265, color(185, 144, 52));
-      statBar("지구력", selected.stamina, selected.maxStamina, 310, color(65, 135, 114));
+      float hunger = max(0, selected.maxEnergy - constrain(selected.energy, 0, selected.maxEnergy));
+      statBar("배고픔", hunger, selected.maxEnergy, 310, color(205, 113, 65));
+      statBar("지구력", selected.stamina, selected.maxStamina, 355, color(65, 135, 114));
       fill(38, 64, 46);
       text("나이 / 수명  " + nf((float)(selected.ageSeconds / 30), 1, 1)
-          + " / " + nf((float)(selected.lifespanSeconds / 30), 1, 1) + "일", 920, 362);
-      text("기본 / 질주 속도  " + selected.baseSpeed + " / " + selected.sprintSpeed, 920, 390);
-      text("감지 거리  " + selected.visionRange, 920, 418);
-      text("시야각  " + round(degrees(selected.visionAngleRadians)) + "°", 920, 446);
-      text("지도 위치  " + nf(selected.x, 1, 1) + ", " + nf(selected.y, 1, 1), 920, 474);
+          + " / " + nf((float)(selected.lifespanSeconds / 30), 1, 1) + "일", 920, 407);
+      text("기본 / 질주 속도  " + selected.baseSpeed + " / " + selected.sprintSpeed, 920, 435);
+      text("감지 거리  " + selected.visionRange, 920, 463);
+      text("시야각  " + round(degrees(selected.visionAngleRadians)) + "°", 920, 491);
+      text("지도 위치  " + nf(selected.x, 1, 1) + ", " + nf(selected.y, 1, 1), 920, 519);
     }
     fill(38, 64, 46);
     textSize(14);
-    text("종별 색상", 920, 520);
+    text("종별 색상", 920, 555);
     for (int i = 0; i < speciesNames.length; i++) {
       int column = i % 2;
       int row = i / 2;
       fill(speciesColors[i]);
       stroke(90, 100, 80);
-      ellipse(930 + column * 140, 559 + row * 28, 12, 12);
+      ellipse(930 + column * 140, 594 + row * 28, 12, 12);
       noStroke();
       fill(38, 64, 46);
       textSize(12);
-      text(speciesNames[i], 945 + column * 140, 550 + row * 28);
+      text(speciesNames[i], 945 + column * 140, 585 + row * 28);
     }
     textSize(12);
     fill(91, 101, 87);
     String note = selected == null ? "대체 이미지는 종·행동 규칙에 영향 없음"
       : "표시 이미지: " + animalSprites.substituteName(selected.species);
-    text(note + "\n이미지 누락 시 도형으로 표시합니다.", 920, 672);
+    if (selected != null) {
+      note += caveIds.contains(selected.id) ? " · 동굴 안" : "";
+    }
+    text(note, 920, 672);
   }
 
   void statBar(String label, float value, float maximum, float y, int barColor) {
@@ -219,6 +258,14 @@ class SimulationView {
   }
 
   void press(float x, float y) {
+    if ((cave.open || forestInterior.open) && camera.contains(x, y)) {
+      cavePressed = true;
+      pressed = false;
+      pressedTab = -1;
+      pressX = x;
+      pressY = y;
+      return;
+    }
     if (controls.press(x, y, selectedTab == 3)) {
       pressed = false;
       pressedTab = -1;
@@ -241,6 +288,22 @@ class SimulationView {
   }
 
   void release(float x, float y) {
+    if (cavePressed) {
+      cavePressed = false;
+      if (dist(x, y, pressX, pressY) < 5) {
+        if (cave.closeAt(x, y) && cave.closeAt(pressX, pressY)) {
+          cave.open = false;
+          forestInterior.open = false;
+        } else if (forestInterior.open) {
+          long clicked = forestInterior.animalAt(x, y, latest, caveIds);
+          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+        } else {
+          long clicked = cave.animalAt(x, y, caveIds);
+          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+        }
+      }
+      return;
+    }
     // 클릭 직전 최신 상태로 요청 가능 여부를 다시 판단한다.
     if (currentSource != null) controls.connect(currentSource.snapshot(), currentSource);
     if (controls.release(x, y, selectedTab == 3)) {
@@ -259,11 +322,23 @@ class SimulationView {
       drag(x, y);
     }
     if (pressed && !dragged && camera.contains(x, y) && latest != null) {
+      if (cave.entranceAt(camera, x, y)) {
+        cave.open = true;
+        pressed = false;
+        return;
+      }
+      if (forestInterior.entranceAt(camera, x, y)) {
+        forestInterior.open = true;
+        cave.open = false;
+        pressed = false;
+        return;
+      }
       selectedId = -1;
-      float nearest = max(7, 2 * camera.pixelsPerUnit());
+      float nearest = max(7, 3 * camera.pixelsPerUnit());
       // 겹친 동물은 위에 그린 개체부터 살피고 클릭 위치에 가장 가까운 중심을 선택한다.
       for (int i = latest.animals.size() - 1; i >= 0; i--) {
         AnimalSnapshot animal = latest.animals.get(i);
+        if (caveIds.contains(animal.id) || forestInterior.containsWorld(animal.x, animal.y)) continue;
         PVector position = camera.worldToScreen(animal.x, animal.y);
         float distance = dist(x, y, position.x, position.y);
         if (distance < nearest) {
@@ -280,7 +355,17 @@ class SimulationView {
     return x >= 14 && x <= 220 && y >= 80 && y <= 192;
   }
 
+  void closeInterior() {
+    if (forestInterior.open) forestInterior.open = false;
+    else if (cave.open) cave.open = false;
+    // 내부를 누른 채 Esc를 눌렀을 때 지도에 클릭이 이어지지 않도록 취소한다.
+    cavePressed = false;
+    pressed = false;
+    pressedTab = -1;
+    controls.pressedButton = -1;
+  }
+
   void wheel(float x, float y, float count) {
-    if (camera.contains(x, y)) camera.zoomAt(x, y, count);
+    if (!cave.open && !forestInterior.open && camera.contains(x, y)) camera.zoomAt(x, y, count);
   }
 }

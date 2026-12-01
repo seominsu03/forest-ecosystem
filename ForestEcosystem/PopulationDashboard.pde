@@ -66,7 +66,15 @@ class PopulationDashboard {
     int[] amounts = {total(snapshot, 4, 6), total(snapshot, 0, 4), snapshot.activePlantCount};
     int maximum = max(1, max(amounts[0], max(amounts[1], amounts[2])));
     String[] labels = {"3단계 · 포식자", "2단계 · 초식동물", "1단계 · 생산자"};
-    String[] members = {"삵 · 담비", "멧토끼 · 대륙밭쥐 · 노루 · 고라니", "풀"};
+    String[] members = {
+      "삵 " + snapshot.populationCounts.get(Species.LEOPARD_CAT) + "마리 · 담비 "
+        + snapshot.populationCounts.get(Species.MARTEN) + "마리",
+      "멧토끼 " + snapshot.populationCounts.get(Species.HARE) + "마리 · 대륙밭쥐 "
+        + snapshot.populationCounts.get(Species.VOLE) + "마리\n노루 "
+        + snapshot.populationCounts.get(Species.ROE_DEER) + "마리 · 고라니 "
+        + snapshot.populationCounts.get(Species.WATER_DEER) + "마리",
+      "풀 " + snapshot.activePlantCount + "개"
+    };
     int[] palette = {color(226, 155, 86), color(174, 199, 107), color(88, 166, 111)};
     for (int i = 0; i < amounts.length; i++) {
       float y = 210 + i * 137;

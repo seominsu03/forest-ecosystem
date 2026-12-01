@@ -119,6 +119,7 @@ class Simulation {
     }
     for (Animal animal : animals) {
       animal.spendEnergy();
+      if (animal.updateShelter()) continue;
       Plant target = null;
       if (animal.eatsGrassAsPrimaryFood()) {
         plantGrid.collectNearby(animal.x, animal.y, animal.profile.visionRange, nearbyPlants);
@@ -130,6 +131,20 @@ class Simulation {
         plantGrid.remove(target, target.x, target.y);
       }
     }
+  }
+
+  List<Long> caveAnimalIds() {
+    ArrayList<Long> result = new ArrayList<Long>();
+    for (Animal animal : animals) if (animal.inCave) result.add(animal.id);
+    return Collections.unmodifiableList(result);
+  }
+
+  List<CavePlacement> cavePlacements() {
+    ArrayList<CavePlacement> result = new ArrayList<CavePlacement>();
+    for (Animal animal : animals) {
+      if (animal.inCave) result.add(new CavePlacement(animal.id, animal.caveInsideX, animal.caveInsideY));
+    }
+    return Collections.unmodifiableList(result);
   }
 
   private SimulationSnapshot captureSnapshot() {

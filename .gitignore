@@ -7,3 +7,6 @@
 /에셋원본/
 /ForestEcosystem/data/animals/*.png
 /ForestEcosystem/data/animals/*.json
+
+# Cave source artwork is installed locally
+/ForestEcosystem/data/cave/*.png
