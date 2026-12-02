@@ -7,7 +7,7 @@ SimulationView simulationView;
 SimulationDataSource simulationDataSource;
 
 void setup() {
-  size(1200, 740);
+  size(1200, 740, P3D);
   noSmooth();
   surface.setTitle("Forest Ecosystem");
   textFont(createFont("Malgun Gothic", 16));
@@ -31,6 +31,7 @@ void draw() {
 
 void mousePressed() {
   if (mouseButton == LEFT) simulationView.press(mouseX, mouseY);
+  else if (mouseButton == RIGHT) simulationView.beginOrbit(mouseX, mouseY);
 }
 
 void mouseDragged() {
@@ -52,5 +53,14 @@ void keyPressed() {
     if (simulationView != null) simulationView.closeInterior();
     return;
   }
-  if (key == 'r' || key == 'R') simulationView.camera.reset();
+  if ((key == 't' || key == 'T') && simulationView != null) {
+    simulationView.world3D.toggleAnimalPreview();
+    return;
+  }
+  if (key == CODED && simulationView != null && simulationView.world3D.rabbitPreview) {
+    if (keyCode == LEFT) simulationView.world3D.nextPreview(-1);
+    else if (keyCode == RIGHT) simulationView.world3D.nextPreview(1);
+    return;
+  }
+  if (key == 'r' || key == 'R') simulationView.resetCamera();
 }

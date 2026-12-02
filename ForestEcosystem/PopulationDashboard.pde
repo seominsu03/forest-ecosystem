@@ -1,5 +1,6 @@
 // 담당 B. 현재 수량은 스냅샷에서, 그래프는 PopulationHistory에서 읽는다.
 class PopulationDashboard {
+  boolean smallPyramidExpanded = true;
   final String[] names;
   final int[] colors;
   final String[] tabs = {"개체 정보", "그래프", "피라미드", "설정"};
@@ -34,14 +35,27 @@ class PopulationDashboard {
     return result;
   }
 
+  boolean smallPyramidHeaderAt(float x, float y) {
+    return x >= 14 && x <= 220 && y >= 80 && y <= 111;
+  }
+
+  boolean smallPyramidContains(float x, float y) {
+    return x >= 14 && x <= 220 && y >= 80 && y <= (smallPyramidExpanded ? 192 : 111);
+  }
+
   void drawSmallPyramid(SimulationSnapshot snapshot) {
     noStroke();
     fill(33, 59, 43, 230);
-    rect(14, 80, 206, 112, 7);
+    rect(14, 80, 206, smallPyramidExpanded ? 112 : 31, 7);
     fill(255);
     textAlign(LEFT, TOP);
     textSize(12);
-    text("먹이 피라미드 · 현재 수량", 25, 89);
+    text("먹이 피라미드", 25, 89);
+    fill(68, 99, 76); rect(187, 84, 27, 23, 4);
+    fill(255); textAlign(CENTER, CENTER); textSize(16);
+    text(smallPyramidExpanded ? "−" : "+", 200.5f, 95);
+    textAlign(LEFT, TOP); textSize(12);
+    if (!smallPyramidExpanded) return;
     int[] amounts = {total(snapshot, 4, 6), total(snapshot, 0, 4), snapshot.activePlantCount};
     String[] labels = {"포식자", "초식동물", "풀"};
     int[] palette = {color(226, 155, 86), color(174, 199, 107), color(88, 166, 111)};
