@@ -78,6 +78,7 @@ class AnimalSnapshot {
   final float sprintSpeed;
   final float visionRange;
   final float visionAngleRadians;
+  final long lastAttackStep, lastFedStep;
 
   AnimalSnapshot(
     long id,
@@ -98,7 +99,9 @@ class AnimalSnapshot {
     float baseSpeed,
     float sprintSpeed,
     float visionRange,
-    float visionAngleRadians
+    float visionAngleRadians,
+    long lastAttackStep,
+    long lastFedStep
   ) {
     this.id = id;
     this.species = Objects.requireNonNull(species, "species");
@@ -119,6 +122,8 @@ class AnimalSnapshot {
     this.sprintSpeed = sprintSpeed;
     this.visionRange = visionRange;
     this.visionAngleRadians = visionAngleRadians;
+    this.lastAttackStep = lastAttackStep;
+    this.lastFedStep = lastFedStep;
   }
 }
 
@@ -206,7 +211,7 @@ class SimulationSnapshot {
   }
 
   double simulationSeconds() {
-    return step * 0.05;
+    return step * EcosystemConfig.STEP_SECONDS;
   }
 }
 

@@ -1,32 +1,35 @@
-// 담당 A. 풀의 위치, 섭취 상태와 재생 대기를 담당한다.
-// 구현 기준은 ../문서/개발가이드.md를 따른다.
 class Plant {
-  private static final long REGROWTH_STEPS = 600;
+  private static final int REGROWTH_TICKS = (int) (30 / EcosystemConfig.STEP_SECONDS) * 2;
   final long id;
   float x, y;
   boolean active = true;
-  private long regrowthStep;
+  private int remainingTicks;
 
   Plant(long id) {
     this.id = id;
-    randomizeLocation();
-  }
-
-  private void randomizeLocation() {
     x = random(EcosystemConfig.MAP_WIDTH);
     y = random(EcosystemConfig.MAP_HEIGHT);
   }
 
-  void consume(long step) {
+  void consume() {
     active = false;
-    regrowthStep = step + REGROWTH_STEPS;
+    remainingTicks = REGROWTH_TICKS;
   }
 
-  boolean regrowIfDue(long step) {
-    if (active || step < regrowthStep) return false;
-    randomizeLocation();
-    active = true;
+  boolean regrow(DisasterSnapshot disaster) {
+    remainingTicks -= disaster.type == DisasterType.DROUGHT ? 1 : 2;
+    if (remainingTicks > 0) return false;
+    replant(disaster);
     return true;
+  }
+
+  void replant(DisasterSnapshot disaster) {
+    do {
+      x = random(EcosystemConfig.MAP_WIDTH);
+      y = random(EcosystemConfig.MAP_HEIGHT);
+    } while (disaster.type == DisasterType.WILDFIRE
+      && sq(x - disaster.centerX) + sq(y - disaster.centerY) <= sq(disaster.radius));
+    active = true;
   }
 
   PlantSnapshot snapshot() {

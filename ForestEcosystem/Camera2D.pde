@@ -1,5 +1,22 @@
-// 담당 B. 지도 이동, 확대/축소와 지도/화면 좌표 변환을 담당한다.
-// 구현 기준은 ../문서/개발가이드.md를 따른다.
 class Camera2D {
-  // TODO: 담당 기능을 단계별 구현 계획에 따라 작성한다.
+  float x, y, scale;
+
+  void reset(float viewportWidth, float viewportHeight) {
+    scale = min(viewportWidth / EcosystemConfig.MAP_WIDTH, viewportHeight / EcosystemConfig.MAP_HEIGHT);
+    x = (viewportWidth - EcosystemConfig.MAP_WIDTH * scale) / 2;
+    y = (viewportHeight - EcosystemConfig.MAP_HEIGHT * scale) / 2;
+  }
+
+  void pan(float dx, float dy) {
+    x += dx;
+    y += dy;
+  }
+
+  void zoomAt(float mouseX, float mouseY, float wheel) {
+    float mapX = (mouseX - x) / scale;
+    float mapY = (mouseY - y) / scale;
+    scale = constrain(scale * pow(1.15f, -wheel), 1.5f, 18);
+    x = mouseX - mapX * scale;
+    y = mouseY - mapY * scale;
+  }
 }

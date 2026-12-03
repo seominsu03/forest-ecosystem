@@ -24,6 +24,13 @@ class SpatialGrid<T> {
     cells.get(cellIndex(y, rows) * columns + cellIndex(x, columns)).remove(item);
   }
 
+  void move(T item, float oldX, float oldY, float x, float y) {
+    if (cellIndex(oldX, columns) == cellIndex(x, columns)
+        && cellIndex(oldY, rows) == cellIndex(y, rows)) return;
+    remove(item, oldX, oldY);
+    add(item, x, y);
+  }
+
   void collectNearby(float x, float y, float range, List<T> candidates) {
     candidates.clear();
     int firstColumn = cellIndex(x - range, columns);

@@ -4,11 +4,17 @@ class Simulation {
   private static final double STEP_ROUNDING_TOLERANCE = 1e-12d;
   private final EcosystemConfig config = new EcosystemConfig();
   private final List<Animal> animals = new ArrayList<Animal>();
+  private final SpatialGrid<Animal> animalGrid = new SpatialGrid<Animal>();
+  private final List<Animal> nearbyAnimals = new ArrayList<Animal>();
+  private List<PopulationEvent> events = new ArrayList<PopulationEvent>();
+  private final DisasterController disasters = new DisasterController();
+  private DisasterSnapshot disaster = disasters.current();
+  private long nextAnimalId, nextEventId;
+  private int activePlants;
   private final List<Plant> plants = new ArrayList<Plant>();
   private final SpatialGrid<Plant> plantGrid = new SpatialGrid<Plant>();
   private final List<Plant> nearbyPlants = new ArrayList<Plant>();
   private final Map<Species, Integer> counts = new EnumMap<Species, Integer>(Species.class);
-  private final DisasterSnapshot noDisaster = new DisasterSnapshot(DisasterType.NONE, 0, 0, 0, 0, 0);
   private long lastRunId, runId, step;
   private double pendingSeconds;
   private double speedMultiplier = 1.0;
@@ -62,7 +68,7 @@ class Simulation {
     long completedSteps = (long) elapsedSteps;
     pendingSeconds = Math.max(0, accumulatedSeconds - completedSteps * EcosystemConfig.STEP_SECONDS);
     if (completedSteps == 0) return;
-    for (long index = 0; index < completedSteps; index++) {
+    for (long index = 0; index < completedSteps && state == SimulationState.RUNNING; index++) {
       advanceStep();
     }
     latestSnapshot = captureSnapshot();
@@ -85,12 +91,15 @@ class Simulation {
       counts.put(species, count);
       for (int index = 0; index < count; index++) {
         Sex sex = index < count / 2 ? Sex.FEMALE : Sex.MALE;
-        animals.add(new Animal(animals.size() + 1L, species, sex, config.profiles.get(species)));
+        Animal animal = new Animal(++nextAnimalId, species, sex, config.profiles.get(species));
+        animals.add(animal);
+        animalGrid.add(animal, animal.x, animal.y);
       }
     }
     for (int index = 0; index < EcosystemConfig.INITIAL_PLANTS; index++) {
       Plant plant = new Plant(index + 1L);
       plants.add(plant);
+      activePlants++;
       plantGrid.add(plant, plant.x, plant.y);
     }
     initialPopulation = new PopulationInitialState(runId, counts);
@@ -99,6 +108,13 @@ class Simulation {
 
   private void reset() {
     animals.clear();
+    animalGrid.clear();
+    nearbyAnimals.clear();
+    events.clear();
+    nextAnimalId = nextEventId = 0;
+    activePlants = 0;
+    disasters.reset();
+    disaster = disasters.current();
     plants.clear();
     plantGrid.clear();
     nearbyPlants.clear();
@@ -112,38 +128,233 @@ class Simulation {
     state = SimulationState.READY;
   }
 
+  List<PopulationEvent> drainPopulationEvents() {
+    List<PopulationEvent> result = events;
+    events = new ArrayList<PopulationEvent>();
+    return result;
+  }
+
   private void advanceStep() {
     step++;
-    for (Plant plant : plants) {
-      if (plant.regrowIfDue(step)) plantGrid.add(plant, plant.x, plant.y);
-    }
+    disaster = disasters.update(step);
+    updatePlants();
+    double now = step * EcosystemConfig.STEP_SECONDS;
     for (Animal animal : animals) {
       animal.spendEnergy();
-      Plant target = null;
-      if (animal.eatsGrassAsPrimaryFood()) {
-        plantGrid.collectNearby(animal.x, animal.y, animal.profile.visionRange, nearbyPlants);
-        target = animal.nearestVisiblePlant(nearbyPlants);
-      }
-      animal.move(target);
-      if (animal.eatGrassIfInReach(target)) {
-        target.consume(step);
-        plantGrid.remove(target, target.x, target.y);
+      if (animal.energy <= 0) animal.health -= (float) (3 * EcosystemConfig.STEP_SECONDS);
+      if (inFire(animal.x, animal.y)) animal.health -= (float) (8 * EcosystemConfig.STEP_SECONDS);
+      if (animal.age(now) >= animal.lifespanSeconds) animal.health = 0;
+      if (animal.health <= 0) continue;
+      float oldX = animal.x;
+      float oldY = animal.y;
+      moveAndFeed(animal);
+      animalGrid.move(animal, oldX, oldY, animal.x, animal.y);
+    }
+    for (Animal hunter : animals) {
+      if (hunter.health > 0 && hunter.state == AnimalState.CHASE) attack(hunter);
+    }
+    animals.removeIf(animal -> {
+      if (animal.health > 0) return false;
+      animalGrid.remove(animal, animal.x, animal.y);
+      record(animal.species, PopulationEventType.DEATH);
+      return true;
+    });
+    breed(now);
+    if (animals.isEmpty()) {
+      pendingSeconds = 0;
+      state = SimulationState.FINISHED;
+    }
+  }
+
+  private void updatePlants() {
+    for (Plant plant : plants) {
+      if (plant.active && inFire(plant.x, plant.y)) consume(plant);
+      if (!plant.active && plant.regrow(disaster)) {
+        plantGrid.add(plant, plant.x, plant.y);
+        activePlants++;
       }
     }
+  }
+
+  private boolean inFire(float x, float y) {
+    return disaster.type == DisasterType.WILDFIRE
+      && squaredDistance(x, y, disaster.centerX, disaster.centerY) <= sq(disaster.radius);
+  }
+
+  private void consume(Plant plant) {
+    plant.consume();
+    plantGrid.remove(plant, plant.x, plant.y);
+    activePlants--;
+  }
+
+  private void moveAndFeed(Animal animal) {
+    boolean herbivore = animal.eatsGrassAsPrimaryFood();
+    float range = animal.profile.visionRange;
+    if (animal.species == Species.LEOPARD_CAT) range *= config.isNight(step) ? 1.35f : 0.65f;
+    Animal visible = nearestAnimal(animal, herbivore, range);
+    if (herbivore && flee(animal, visible)) {
+      animal.forageSteps = 0;
+      return;
+    }
+    if (!herbivore && visible != null) animal.lastPreySeenStep = step;
+    if (animal.restIfNeeded()) {
+      animal.prey = null;
+      animal.forageSteps = 0;
+      return;
+    }
+    if (!herbivore && chase(animal, visible)) {
+      animal.forageSteps = 0;
+      return;
+    }
+    if (!animal.hungry()) animal.seekingGrass = false;
+    if (!herbivore && visible == null && animal.energy <= 30 && step - animal.lastPreySeenStep >= 120) {
+      animal.seekingGrass = true;
+    }
+
+    Plant target = null;
+    if (animal.hungry() && (herbivore || animal.seekingGrass)) {
+      plantGrid.collectNearby(animal.x, animal.y, range, nearbyPlants);
+      target = animal.nearestVisiblePlant(nearbyPlants);
+    }
+    animal.move(target);
+    if (animal.eatGrassIfInReach(target)) {
+      consume(target);
+      animal.lastFedStep = step;
+      animal.forageSteps = 0;
+    } else if (target == null && animal.energy <= 35 && (herbivore || animal.seekingGrass)
+        && !inFire(animal.x, animal.y)) {
+      // Ground cover is an unlimited food source even when visible patches are depleted.
+      int forageSteps = disaster.type == DisasterType.DROUGHT ? 240 : 120;
+      animal.forageSteps++;
+      if (animal.forageSteps >= forageSteps) {
+        animal.feed(herbivore ? 22 : 8);
+        animal.lastFedStep = step;
+        animal.forageSteps = 0;
+      }
+    } else {
+      animal.forageSteps = 0;
+    }
+  }
+
+  private Animal nearestAnimal(Animal animal, boolean threat, float range) {
+    animalGrid.collectNearby(animal.x, animal.y, range, nearbyAnimals);
+    Animal nearest = null;
+    float best = Float.POSITIVE_INFINITY;
+    for (Animal other : nearbyAnimals) {
+      if (other.health <= 0) continue;
+      boolean matches = threat ? config.hunts(other.species, animal.species)
+        : config.hunts(animal.species, other.species);
+      float distance = squaredDistance(animal.x, animal.y, other.x, other.y);
+      if (!matches || distance >= best || !animal.canSee(other.x, other.y, range)) continue;
+      nearest = other;
+      best = distance;
+    }
+    return nearest;
+  }
+
+  private boolean flee(Animal animal, Animal threat) {
+    if (threat != null) {
+      animal.fleeDirection = atan2(animal.y - threat.y, animal.x - threat.x);
+      animal.fleeUntilStep = step + 20;
+    }
+    if (threat == null && (step >= animal.fleeUntilStep || animal.exhausted)) return false;
+    if (!animal.exhausted) animal.sprint();
+    animal.flee(animal.exhausted ? animal.profile.baseSpeed : animal.profile.sprintSpeed);
+    return true;
+  }
+
+  private boolean chase(Animal hunter, Animal visible) {
+    if (!hunter.hungry()) {
+      hunter.prey = null;
+      return false;
+    }
+    if (visible != null) {
+      hunter.prey = visible;
+      hunter.lastSeenX = visible.x;
+      hunter.lastSeenY = visible.y;
+      hunter.seekingGrass = false;
+    }
+    if (hunter.prey == null || hunter.prey.health <= 0
+        || (visible == null && squaredDistance(hunter.x, hunter.y, hunter.lastSeenX, hunter.lastSeenY) < 0.01f)) {
+      hunter.prey = null;
+      return false;
+    }
+    hunter.sprint();
+    if (hunter.exhausted) {
+      hunter.prey = null;
+      hunter.rest();
+      return true;
+    }
+    hunter.state = AnimalState.CHASE;
+    hunter.moveToward(hunter.lastSeenX, hunter.lastSeenY, hunter.profile.sprintSpeed);
+    return true;
+  }
+
+  private void attack(Animal hunter) {
+    Animal prey = hunter.prey;
+    if (prey == null || prey.health <= 0 || step < hunter.nextAttackStep
+        || squaredDistance(hunter.x, hunter.y, prey.x, prey.y) > sq(2.5f)) return;
+    hunter.nextAttackStep = step + 16;
+    hunter.state = AnimalState.ATTACK;
+    hunter.lastAttackStep = step;
+    prey.health -= hunter.profile.attackDamage;
+    if (prey.health <= 0) {
+      hunter.feed(config.preyEnergy(prey.species));
+      hunter.lastFedStep = step;
+      hunter.prey = null;
+    }
+  }
+
+  private void breed(double now) {
+    int parentCount = animals.size();
+    for (int index = 0; index < parentCount; index++) {
+      Animal mother = animals.get(index);
+      if (mother.sex != Sex.FEMALE || !canBreed(mother, now)) continue;
+      animalGrid.collectNearby(mother.x, mother.y, 3, nearbyAnimals);
+      for (Animal father : nearbyAnimals) {
+        if (father.species != mother.species || father.sex != Sex.MALE || !canBreed(father, now)
+            || squaredDistance(mother.x, mother.y, father.x, father.y) > 9) continue;
+        long interval = Math.round(mother.profile.reproductionIntervalSeconds
+          * startSettings.reproductionIntervalMultiplier / EcosystemConfig.STEP_SECONDS);
+        mother.nextBirthStep = father.nextBirthStep = step + interval;
+        mother.energy = max(0, mother.energy - 20);
+        father.energy = max(0, father.energy - 20);
+        Sex sex = random(1) < 0.5f ? Sex.FEMALE : Sex.MALE;
+        Animal child = new Animal(++nextAnimalId, mother.species, sex, mother.profile, now, true);
+        child.x = (mother.x + father.x) / 2;
+        child.y = (mother.y + father.y) / 2;
+        animals.add(child);
+        animalGrid.add(child, child.x, child.y);
+        record(child.species, PopulationEventType.BIRTH);
+        break;
+      }
+    }
+  }
+
+  private boolean canBreed(Animal animal, double now) {
+    return step >= animal.nextBirthStep && animal.age(now) >= animal.profile.maturitySeconds;
+  }
+
+  private void record(Species species, PopulationEventType type) {
+    PopulationEvent event = new PopulationEvent(runId, ++nextEventId, step, species, type);
+    counts.put(species, counts.get(species) + event.delta());
+    events.add(event);
+  }
+
+  private float squaredDistance(float x1, float y1, float x2, float y2) {
+    return sq(x1 - x2) + sq(y1 - y2);
   }
 
   private SimulationSnapshot captureSnapshot() {
     List<AnimalSnapshot> animalSnapshots = new ArrayList<AnimalSnapshot>(animals.size());
     List<PlantSnapshot> plantSnapshots = new ArrayList<PlantSnapshot>(plants.size());
-    int activePlantCount = 0;
     for (Animal animal : animals) {
       animalSnapshots.add(animal.snapshot(step * EcosystemConfig.STEP_SECONDS));
     }
     for (Plant plant : plants) {
       plantSnapshots.add(plant.snapshot());
-      if (plant.active) activePlantCount++;
     }
     return new SimulationSnapshot(runId, step, state, speedMultiplier, EcosystemConfig.MAP_WIDTH,
-      EcosystemConfig.MAP_HEIGHT, animalSnapshots, plantSnapshots, counts, activePlantCount, noDisaster);
+      EcosystemConfig.MAP_HEIGHT, animalSnapshots, plantSnapshots, counts, activePlants, disaster);
   }
 }

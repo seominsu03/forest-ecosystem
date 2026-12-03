@@ -1,20 +1,40 @@
-// 담당 B. A와 함께 프로그램 진입점의 연결을 관리한다.
-// 구현 기준은 ../문서/개발가이드.md를 따른다.
+import processing.event.MouseEvent;
+
+Simulation simulation;
+SimulationView view;
+long previousFrame;
 
 void settings() {
   size(1200, 740);
 }
 
 void setup() {
-  surface.setTitle("Forest Ecosystem");
-  textFont(createFont("Malgun Gothic", 18));
-  noLoop();
+  surface.setTitle("한국 숲 생태계");
+  textFont(createFont("Malgun Gothic", 15));
+  simulation = new Simulation();
+  view = new SimulationView(simulation);
+  previousFrame = System.nanoTime();
 }
 
 void draw() {
-  background(235, 241, 233);
-  fill(35, 58, 42);
-  textAlign(CENTER, CENTER);
-  text("한국 숲 생태계 시뮬레이션", width / 2, height / 2 - 20);
-  text("프로젝트 기본 파일 준비 완료", width / 2, height / 2 + 20);
+  long now = System.nanoTime();
+  simulation.advance((now - previousFrame) / 1e9);
+  previousFrame = now;
+  view.render(simulation.snapshot());
+}
+
+void mousePressed() {
+  view.press(mouseX, mouseY);
+}
+
+void mouseDragged() {
+  view.drag(mouseX, mouseY);
+}
+
+void mouseReleased() {
+  view.release(mouseX, mouseY);
+}
+
+void mouseWheel(MouseEvent event) {
+  view.zoom(mouseX, mouseY, event.getCount());
 }
