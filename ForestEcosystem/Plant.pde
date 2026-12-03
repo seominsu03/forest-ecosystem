@@ -7,8 +7,7 @@ class Plant {
 
   Plant(long id) {
     this.id = id;
-    x = random(EcosystemConfig.MAP_WIDTH);
-    y = random(EcosystemConfig.MAP_HEIGHT);
+    randomizeLocation();
   }
 
   void consume() {
@@ -25,11 +24,16 @@ class Plant {
 
   void replant(DisasterSnapshot disaster) {
     do {
-      x = random(EcosystemConfig.MAP_WIDTH);
-      y = random(EcosystemConfig.MAP_HEIGHT);
+      randomizeLocation();
     } while (disaster.type == DisasterType.WILDFIRE
       && sq(x - disaster.centerX) + sq(y - disaster.centerY) <= sq(disaster.radius));
     active = true;
+  }
+
+  private void randomizeLocation() {
+    PVector position = forestTerrain.landPosition(null);
+    x = position.x;
+    y = position.y;
   }
 
   PlantSnapshot snapshot() {

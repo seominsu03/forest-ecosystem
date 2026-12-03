@@ -1,40 +1,66 @@
+// 담당 B. 실제 데이터 연결 시 A와 프로그램 진입점의 호출 순서를 맞춘다.
 import processing.event.MouseEvent;
 
-Simulation simulation;
-SimulationView view;
-long previousFrame;
-
-void settings() {
-  size(1200, 740);
-}
+final ForestTerrain forestTerrain = new ForestTerrain();
+ViewDataSource viewDataSource;
+SimulationView simulationView;
+SimulationDataSource simulationDataSource;
 
 void setup() {
-  surface.setTitle("한국 숲 생태계");
-  textFont(createFont("Malgun Gothic", 15));
-  simulation = new Simulation();
-  view = new SimulationView(simulation);
-  previousFrame = System.nanoTime();
+  size(1200, 740, P3D);
+  noSmooth();
+  surface.setTitle("Forest Ecosystem");
+  textFont(createFont("Malgun Gothic", 16));
+  frameRate(60);
+  MapScene scene = new MapScene();
+  simulationView = new SimulationView(scene);
+  simulationDataSource = new SimulationDataSource();
+  connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
+}
+
+// A가 ViewDataSource를 구현한 어댑터를 전달하면 같은 표시 경로를 사용한다.
+void connectViewDataSource(ViewDataSource source, String label) {
+  viewDataSource = Objects.requireNonNull(source, "source");
+  simulationView.setSourceLabel(label);
 }
 
 void draw() {
-  long now = System.nanoTime();
-  simulation.advance((now - previousFrame) / 1e9);
-  previousFrame = now;
-  view.render(simulation.snapshot());
+  if (viewDataSource == simulationDataSource) simulationDataSource.advanceToNow();
+  simulationView.render(viewDataSource.snapshot(), viewDataSource);
 }
 
 void mousePressed() {
-  view.press(mouseX, mouseY);
+  if (mouseButton == LEFT) simulationView.press(mouseX, mouseY);
+  else if (mouseButton == RIGHT) simulationView.beginOrbit(mouseX, mouseY);
 }
 
 void mouseDragged() {
-  view.drag(mouseX, mouseY);
+  simulationView.drag(mouseX, mouseY);
 }
 
 void mouseReleased() {
-  view.release(mouseX, mouseY);
+  simulationView.release(mouseX, mouseY);
 }
 
 void mouseWheel(MouseEvent event) {
-  view.zoom(mouseX, mouseY, event.getCount());
+  simulationView.wheel(mouseX, mouseY, event.getCount());
+}
+
+void keyPressed() {
+  if (key == ESC) {
+    // Processing의 기본 Esc 종료 동작을 취소한다.
+    key = 0;
+    if (simulationView != null) simulationView.closeInterior();
+    return;
+  }
+  if ((key == 't' || key == 'T') && simulationView != null) {
+    simulationView.world3D.toggleAnimalPreview();
+    return;
+  }
+  if (key == CODED && simulationView != null && simulationView.world3D.rabbitPreview) {
+    if (keyCode == LEFT) simulationView.world3D.nextPreview(-1);
+    else if (keyCode == RIGHT) simulationView.world3D.nextPreview(1);
+    return;
+  }
+  if (key == 'r' || key == 'R') simulationView.resetCamera();
 }

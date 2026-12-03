@@ -2,3 +2,16 @@
 /문서/[0-9][0-9]-*.md
 /문서-통합전-백업*.zip
 /인터렉티브 문서.zip
+
+# Locally downloaded assets: share download instructions instead of source images
+/에셋원본/
+/ForestEcosystem/data/animals/*.png
+/ForestEcosystem/data/animals/*.json
+
+# Cave source artwork is installed locally
+/ForestEcosystem/data/cave/*.png
+
+# Runtime 3D models under data/models3d are tracked with attribution.
+# Original downloads remain excluded under /에셋원본/.
+
+/tools/.asset-tools/

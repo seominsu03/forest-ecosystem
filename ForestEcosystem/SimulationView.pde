@@ -1,352 +1,443 @@
+// 담당 B. 완료된 스냅샷을 읽어서 그린다.
 class SimulationView {
-  private static final int MAP_WIDTH = 848;
-  private static final int TOP = 58;
-  private final Simulation simulation;
-  private final Camera2D camera = new Camera2D();
-  private final PopulationHistory history = new PopulationHistory();
-  private final String[] names = {"멧토끼", "대륙밭쥐", "노루", "고라니", "삵", "담비"};
-  private final int[] colors = {#F2E4C7, #A9D9D0, #F9C674, #D8A88F, #FA8C72, #CBAAF4};
-  private final String[] actions = {"이동", "풀 탐색", "추격", "공격", "도망", "섭식", "휴식"};
-  private final String[] tabs = {"개체 수", "피라미드", "개체 정보"};
-  private final double[] speeds = {0.5, 1.0, 3.0};
-  private int tab, lastMouseX, lastMouseY;
-  private int cats, martens;
-  private double interval;
-  private long selectedId;
-  private boolean draggingMap, dragged;
+  final Camera2D camera = new Camera2D(0, 65, 900, 675, 200, 150);
+  final MapScene scene;
+  final WorldView3D world3D;
+  boolean pressedFollow;
+  boolean pressedBack;
+  boolean orbiting;
+  final CaveScene cave = new CaveScene();
+  final ForestInterior forestInterior = new ForestInterior();
+  List<Long> caveIds = Collections.emptyList();
+  boolean cavePressed;
+  final AnimalSprites animalSprites = new AnimalSprites();
+  final String[] speciesNames = {"멧토끼", "대륙밭쥐", "노루", "고라니", "삵", "담비"};
+  final int[] speciesColors = {
+    color(245, 236, 208), color(130, 108, 88), color(219, 150, 79),
+    color(173, 110, 61), color(98, 122, 160), color(239, 187, 49)
+  };
+  final PopulationHistory history = new PopulationHistory();
+  final PopulationDashboard dashboard = new PopulationDashboard(speciesNames, speciesColors);
+  final SimulationControls controls = new SimulationControls();
+  ViewDataSource currentSource;
+  SimulationState displayedState;
+  int selectedTab = 0;
+  int pressedTab = -1;
+  SimulationSnapshot latest;
+  long selectedId = -1;
+  long displayedRun = -1;
+  String sourceLabel = "";
+  boolean pressed;
+  boolean dragged;
+  float pressX;
+  float pressY;
+  float lastDragX;
+  float lastDragY;
 
-  SimulationView(Simulation simulation) {
-    this.simulation = simulation;
-    StartSettings defaults = simulation.defaultStartSettings();
-    cats = defaults.initialLeopardCats;
-    martens = defaults.initialMartens;
-    interval = defaults.reproductionIntervalMultiplier;
-    camera.reset(MAP_WIDTH, height - TOP);
+  SimulationView(MapScene scene) {
+    this.scene = scene;
+    world3D = new WorldView3D(scene);
   }
 
-  void render(SimulationSnapshot snapshot) {
-    history.update(simulation.initialPopulation(), simulation.drainPopulationEvents());
-    background(#142621);
-    drawMap(snapshot);
-    drawPyramid(snapshot, 15, TOP + 15, 268);
-    drawToolbar(snapshot);
-    drawSidebar(snapshot);
+  void setSourceLabel(String label) {
+    sourceLabel = label;
+    world3D.reset();
+    cave.open = false;
+    forestInterior.open = false;
+    cavePressed = false;
+    controls.clearConnection();
+    displayedState = null;
+    selectedId = -1;
+    displayedRun = -1;
+    history.clear();
   }
 
-  private void drawMap(SimulationSnapshot snapshot) {
-    boolean night = snapshot.step % EcosystemConfig.DAY_STEPS >= EcosystemConfig.DAY_STEPS / 2;
-    clip(0, TOP, MAP_WIDTH, height - TOP);
-    pushMatrix();
-    translate(camera.x, TOP + camera.y);
-    scale(camera.scale);
-    noStroke();
-    fill(night ? #233945 : #55784D);
-    rect(0, 0, snapshot.mapWidth, snapshot.mapHeight);
-
-    fill(night ? #304952 : #64865A);
-    for (int row = 0; row < 15; row++) {
-      for (int column = 0; column < 20; column++) {
-        if ((row + column) % 2 == 0) rect(column * 10, row * 10, 10, 10);
-      }
+  void render(SimulationSnapshot snapshot, ViewDataSource source) {
+    latest = Objects.requireNonNull(snapshot, "snapshot");
+    currentSource = source;
+    caveIds = source instanceof CaveDataSource
+      ? ((CaveDataSource)source).caveAnimalIds() : Collections.<Long>emptyList();
+    cave.placements = source instanceof CaveDataSource
+      ? ((CaveDataSource)source).cavePlacements() : Collections.<CavePlacement>emptyList();
+    controls.connect(snapshot, source);
+    if (snapshot.state == SimulationState.READY) history.clear();
+    else history.update(snapshot, source);
+    if (snapshot.state == SimulationState.READY && displayedState != SimulationState.READY) {
+      selectedId = -1;
+      cave.open = false;
+      forestInterior.open = false;
+      cavePressed = false;
+      pressed = false;
+      pressedTab = -1;
+      controls.pressedButton = -1;
+      history.clear();
+      camera.reset();
+      world3D.reset();
+      orbiting = false;
+      pressedFollow = false;
+      pressedBack = false;
     }
-    fill(night ? #7AAE82 : #AFDA7B);
-    for (PlantSnapshot plant : snapshot.plants) {
-      if (!plant.active) continue;
-      triangle(plant.x - 0.7f, plant.y + 0.5f, plant.x, plant.y - 0.9f, plant.x + 0.7f, plant.y + 0.5f);
+    displayedState = snapshot.state;
+    if (displayedRun != snapshot.runId) {
+      selectedId = -1;
+      cave.open = false;
+      forestInterior.open = false;
+      cavePressed = false;
+      pressed = false;
+      camera.reset();
+      world3D.reset();
+      orbiting = false;
+      pressedFollow = false;
+      pressedBack = false;
+      displayedRun = snapshot.runId;
     }
-    if (snapshot.disaster.type == DisasterType.WILDFIRE) {
-      fill(#FF6837, 120);
-      circle(snapshot.disaster.centerX, snapshot.disaster.centerY, snapshot.disaster.radius * 2);
+    if (camera.mapWidth != snapshot.mapWidth || camera.mapHeight != snapshot.mapHeight) {
+      camera.setMapSize(snapshot.mapWidth, snapshot.mapHeight);
     }
-    for (AnimalSnapshot animal : snapshot.animals) drawAnimal(animal, snapshot.step);
-    popMatrix();
-    noClip();
+    AnimalSnapshot selected = selectedAnimal();
+    world3D.render(snapshot, caveIds, cave.placements, selectedId);
+    background(232, 237, 228);
+    // 3D는 별도 버퍼에 그리고 정보·버튼은 깊이 판정 없이 화면에 올린다.
+    hint(DISABLE_DEPTH_TEST);
+    pushStyle();
+    imageMode(CORNER);
+    noTint();
+    image(world3D.canvas, 0, 65);
+    if (world3D.rabbitPreview) {
+      noStroke(); fill(33, 59, 43, 225); rect(286, 78, 476, 76, 5);
+      fill(250, 247, 231); textSize(14); textAlign(LEFT, TOP);
+      text("동물 동작 미리보기  " + (world3D.previewIndex + 1) + "/6 · "
+        + world3D.previewNames[world3D.previewIndex], 298, 87);
+      textSize(11); text("← 이전 · 다음 →  |  T 또는 Esc 닫기 · 실제 생태 상태와 무관한 동작 시연", 298, 111);
+      text(world3D.animalModels.modelStatus(Species.values()[world3D.previewIndex]), 298, 131);
+    }
+    drawHeader(snapshot);
+    drawPanel(selected);
+    if (!world3D.area.equals("map") || world3D.followId >= 0) {
+      noStroke(); fill(238, 242, 225); rect(768, 78, 116, 31, 4);
+      fill(38, 64, 46); textSize(12); textAlign(CENTER, CENTER);
+      text("전체 보기 · Esc", 826, 93); textAlign(LEFT, TOP);
+    }
+    cave.drawInterior(snapshot, caveIds, animalSprites, selectedId);
+    forestInterior.draw(snapshot, caveIds, scene, animalSprites, selectedId);
+    popStyle();
   }
 
-  private void drawAnimal(AnimalSnapshot animal, long step) {
+  void drawAnimal(AnimalSnapshot animal) {
+    int index = animal.species.ordinal();
+    if (!animalSprites.draw(animal)) {
     pushMatrix();
     translate(animal.x, animal.y);
-    float radius = animal.ageSeconds < 1 ? 0.72f : 1.15f;
-    noStroke();
-    if (animal.lastAttackStep >= 0 && step - animal.lastAttackStep < 8) {
-      fill(#FF674E, 175);
-      circle(0, 0, 5.8f);
+    rotate(animal.directionRadians);
+    stroke(42, 56, 41);
+    strokeWeight(1 / camera.pixelsPerUnit());
+    fill(speciesColors[index]);
+    ellipse(0, 0, 2.8f, 1.9f);
+    ellipse(1.25f, 0, 1.2f, 1.2f);
+    if (animal.species == Species.HARE) {
+      line(1.1f, -0.4f, 1.9f, -0.9f);
+      line(1.1f, 0.4f, 1.9f, 0.9f);
     }
-    if (animal.lastFedStep >= 0 && step - animal.lastFedStep < 12) {
-      fill(#E5F78D, 175);
-      circle(0, 0, 4.6f);
+    if (index >= 4) line(-1.1f, 0, -2.2f, 0.4f);
+    popMatrix();
     }
     if (animal.id == selectedId) {
       noFill();
-      stroke(#FFFFFF);
-      strokeWeight(0.35f);
-      circle(0, 0, 5.5f);
-      noStroke();
+      stroke(255, 255, 245);
+      strokeWeight(2 / camera.pixelsPerUnit());
+      ellipse(animal.x, animal.y, 10.2f, 10.2f);
     }
-    rotate(animal.directionRadians);
-    fill(colors[animal.species.ordinal()]);
-    circle(0, 0, radius * 2);
-    triangle(radius * 0.5f, -0.65f, radius + 0.85f, 0, radius * 0.5f, 0.65f);
-    popMatrix();
   }
 
-  private void drawPyramid(SimulationSnapshot snapshot, int x, int y, int w) {
-    int herbivores = 0;
-    int predators = 0;
-    for (Species species : Species.values()) {
-      int count = snapshot.populationCounts.get(species);
-      if (species.ordinal() < 4) herbivores += count;
-      else predators += count;
-    }
+  void drawVision(AnimalSnapshot animal) {
     noStroke();
-    fill(#132820, 243);
-    rect(x, y, w, 158, 10);
-    label("먹이사슬", x + 12, y + 12, #F5F4DF, 14);
-    int center = x + 35;
-    fill(#FA8C72);
-    triangle(center, y + 37, center - 11, y + 69, center + 11, y + 69);
-    fill(#F9C674);
-    quad(center - 12, y + 72, center + 12, y + 72, center + 22, y + 107, center - 22, y + 107);
-    fill(#AFDA7B);
-    quad(center - 23, y + 110, center + 23, y + 110, center + 32, y + 141, center - 32, y + 141);
-    label("포식자 " + predators + "마리", x + 74, y + 34, #FA8C72, 13);
-    label(countLabel(snapshot, 4) + "  " + countLabel(snapshot, 5), x + 74, y + 51, #F5F4DF, 12);
-    label("초식동물 " + herbivores + "마리", x + 74, y + 70, #F9C674, 13);
-    label(countLabel(snapshot, 0) + "  " + countLabel(snapshot, 1), x + 74, y + 87, #F5F4DF, 12);
-    label(countLabel(snapshot, 2) + "  " + countLabel(snapshot, 3), x + 74, y + 103, #F5F4DF, 12);
-    label("1차 생산자  풀 ∞", x + 74, y + 125, #AFDA7B, 13);
+    fill(40, 89, 138, 25);
+    arc(animal.x, animal.y, animal.visionRange * 2, animal.visionRange * 2,
+        animal.directionRadians - animal.visionAngleRadians / 2,
+        animal.directionRadians + animal.visionAngleRadians / 2, PIE);
   }
 
-  private String countLabel(SimulationSnapshot snapshot, int index) {
-    return names[index] + " " + snapshot.populationCounts.get(Species.values()[index]);
-  }
-
-  private void drawToolbar(SimulationSnapshot snapshot) {
+  void drawHeader(SimulationSnapshot snapshot) {
     noStroke();
-    fill(#11241D);
-    rect(0, 0, width, TOP);
-    String play = snapshot.state == SimulationState.READY ? "시작" :
-      snapshot.state == SimulationState.RUNNING ? "일시정지" :
-      snapshot.state == SimulationState.PAUSED ? "재개" : "종료됨";
-    button(play, 14, 13, 88, true);
-    button("초기화", 108, 13, 70, false);
-    for (int index = 0; index < speeds.length; index++) {
-      button((float) speeds[index] + "×", 202 + index * 60, 13, 54, snapshot.speedMultiplier == speeds[index]);
-    }
-    int phaseSeconds = (int) (snapshot.simulationSeconds() % EcosystemConfig.DAY_SECONDS);
-    boolean night = phaseSeconds >= 120;
-    int remaining = night ? 240 - phaseSeconds : 120 - phaseSeconds;
-    String clock = (snapshot.step / EcosystemConfig.DAY_STEPS + 1) + "일차  "
-      + (night ? "밤" : "낮") + "  " + nf(remaining / 60, 2) + ":" + nf(remaining % 60, 2);
-    label(snapshot.state == SimulationState.READY ? "시작 대기" : clock, 405, 19, #F5F4DF, 16);
-    String disaster = snapshot.disaster.type == DisasterType.DROUGHT ? "가뭄" :
-      snapshot.disaster.type == DisasterType.WILDFIRE ? "산불" : "재해 없음";
-    label(disaster, 585, 22, #DAB993, 13);
-    label("드래그 이동  ·  휠 확대/축소", 918, 20, #B3C7B9, 14);
+    fill(33, 59, 43);
+    rect(0, 0, width, 65);
+    fill(247, 247, 231);
+    textAlign(LEFT, TOP);
+    textSize(20);
+    text(world3D.followId >= 0 ? "동물 · 1인칭 관찰" : world3D.area.equals("cave") ? "동굴 · 3D 관찰"
+      : world3D.area.equals("forest") ? "숲 내부 · 3D 관찰" : "한국 숲 · 3D 관찰", 20, 10);
+    textSize(11);
+    text(world3D.followId >= 0 ? "동물 시점 · Esc 전체 보기 · R 카메라 초기화"
+      : "왼쪽 이동 · 오른쪽 회전 · 휠 확대 · T 동물 미리보기", 20, 43);
+    controls.drawToolbar();
+    dashboard.drawSmallPyramid(snapshot);
   }
 
-  private void drawSidebar(SimulationSnapshot snapshot) {
+  void drawPanel(AnimalSnapshot selected) {
     noStroke();
-    fill(#20352D);
-    rect(MAP_WIDTH, TOP, width - MAP_WIDTH, height - TOP);
-    for (int index = 0; index < tabs.length; index++) {
-      button(tabs[index], MAP_WIDTH + 14 + index * 110, TOP + 14, 104, tab == index);
-    }
-    if (tab == 0) drawGraph(snapshot);
-    else if (tab == 1) drawPyramid(snapshot, MAP_WIDTH + 16, 128, 320);
-    else drawSelection(snapshot);
-    if (snapshot.state == SimulationState.READY) drawSettings();
-  }
-
-  private void drawGraph(SimulationSnapshot snapshot) {
-    int x = MAP_WIDTH + 32;
-    int top = 155;
-    int w = 288;
-    int h = 230;
-    int peak = 1;
-    int[] counts = new int[names.length];
-    if (history.initial != null) {
-      for (Species species : Species.values()) {
-        int index = species.ordinal();
-        counts[index] = history.initial.populationCounts.get(species);
-        peak = max(peak, counts[index]);
-      }
-      int[] totals = counts.clone();
-      for (PopulationEvent event : history.events) {
-        int index = event.species.ordinal();
-        totals[index] += event.delta();
-        peak = max(peak, totals[index]);
-      }
-    }
-    stroke(#638171);
-    line(x, top, x, top + h);
-    line(x, top + h, x + w, top + h);
-    label(peak + "마리", x, top - 23, #B3C7B9, 12);
-    label("0", x - 15, top + h - 7, #B3C7B9, 12);
-    if (history.initial != null) {
-      long end = Math.max(1L, snapshot.step);
-      int[] previousX = new int[names.length];
-      for (int index = 0; index < names.length; index++) previousX[index] = x;
-      for (PopulationEvent event : history.events) {
-        int index = event.species.ordinal();
-        int eventX = x + (int) (event.step * (double) w / end);
-        int oldY = top + h - h * counts[index] / peak;
-        counts[index] += event.delta();
-        int newY = top + h - h * counts[index] / peak;
-        stroke(colors[index]);
-        line(previousX[index], oldY, eventX, oldY);
-        line(eventX, oldY, eventX, newY);
-        previousX[index] = eventX;
-      }
-      for (int index = 0; index < counts.length; index++) {
-        stroke(colors[index]);
-        int y = top + h - h * counts[index] / peak;
-        line(previousX[index], y, x + w, y);
-      }
-    }
-    label("경과 " + (int) snapshot.simulationSeconds() + "초", x, top + h + 12, #B3C7B9, 12);
-    for (int index = 0; index < names.length; index++) {
-      label(countLabel(snapshot, index), x + index % 2 * 144, 430 + index / 2 * 23, colors[index], 14);
-    }
-  }
-
-  private void drawSelection(SimulationSnapshot snapshot) {
-    for (AnimalSnapshot animal : snapshot.animals) {
-      if (animal.id != selectedId) continue;
-      int x = MAP_WIDTH + 26;
-      label(names[animal.species.ordinal()] + "  #" + animal.id, x, 135, colors[animal.species.ordinal()], 21);
-      label((animal.sex == Sex.FEMALE ? "암컷" : "수컷") + "  ·  " + actions[animal.state.ordinal()], x, 172, #F5F4DF, 15);
-      label("체력 " + round(animal.health) + " / " + round(animal.maxHealth), x, 210, #F5F4DF, 15);
-      label("에너지 " + round(animal.energy), x, 238, #F5F4DF, 15);
-      label("지구력 " + round(animal.stamina), x, 266, #F5F4DF, 15);
-      label("나이 " + nf((float) (animal.ageSeconds / EcosystemConfig.DAY_SECONDS), 1, 2) + "일", x, 294, #F5F4DF, 15);
+    fill(249, 248, 240);
+    rect(900, 65, 300, 675);
+    fill(38, 64, 46);
+    textAlign(LEFT, TOP);
+    dashboard.drawTabs(selectedTab);
+    if (selectedTab == 1) {
+      dashboard.drawGraph(history, latest);
       return;
     }
-    label(selectedId == 0 ? "지도에서 동물을 선택하세요." : "선택한 동물이 사망했습니다.",
-      MAP_WIDTH + 26, 135, #B3C7B9, 15);
-  }
-
-  private void drawSettings() {
-    label("시작 설정", MAP_WIDTH + 24, 523, #F5F4DF, 16);
-    String[] values = {"삵  " + cats + "마리", "담비  " + martens + "마리",
-      "번식 간격  " + nf((float) interval, 1, 2) + "×"};
-    for (int index = 0; index < values.length; index++) {
-      int y = 554 + index * 45;
-      label(values[index], MAP_WIDTH + 24, y + 6, #F5F4DF, 14);
-      button("−", MAP_WIDTH + 214, y, 42, false);
-      button("+", MAP_WIDTH + 266, y, 42, false);
+    if (selectedTab == 2) {
+      dashboard.drawPyramid(latest);
+      return;
     }
-  }
-
-  private void button(String title, int x, int y, int w, boolean active) {
-    noStroke();
-    fill(active ? #BDE198 : #355147);
-    rect(x, y, w, 32, 6);
-    fill(active ? #142621 : #F5F4DF);
-    textAlign(CENTER, CENTER);
+    if (selectedTab == 3) {
+      controls.drawSettings();
+      fill(80, 96, 75);
+      textSize(10);
+      text(sourceLabel, 920, 716);
+      return;
+    }
+    textSize(13);
+    if (selected == null) {
+      text("지도에서 동물을 클릭하세요.", 920, 134);
+    } else {
+      textSize(18);
+      text(speciesNames[selected.species.ordinal()] + "  #" + selected.id, 920, 123);
+      textSize(13);
+      text("성별  " + (selected.sex == Sex.MALE ? "수컷" : "암컷"), 920, 157);
+      text("행동  " + actionName(selected.state), 920, 181);
+      statBar("체력", selected.health, selected.maxHealth, 220, color(172, 81, 67));
+      statBar("에너지", selected.energy, selected.maxEnergy, 265, color(185, 144, 52));
+      float hunger = max(0, selected.maxEnergy - constrain(selected.energy, 0, selected.maxEnergy));
+      statBar("배고픔", hunger, selected.maxEnergy, 310, color(205, 113, 65));
+      statBar("지구력", selected.stamina, selected.maxStamina, 355, color(65, 135, 114));
+      fill(38, 64, 46);
+      text("나이 / 수명  " + nf((float)(selected.ageSeconds / EcosystemConfig.DAY_SECONDS), 1, 1)
+          + " / " + nf((float)(selected.lifespanSeconds / EcosystemConfig.DAY_SECONDS), 1, 1) + "일", 920, 407);
+      text("기본 / 질주 속도  " + selected.baseSpeed + " / " + selected.sprintSpeed, 920, 435);
+      text("감지 거리  " + selected.visionRange, 920, 463);
+      text("시야각  " + round(degrees(selected.visionAngleRadians)) + "°", 920, 491);
+      text("지도 위치  " + nf(selected.x, 1, 1) + ", " + nf(selected.y, 1, 1), 920, 519);
+    }
+    fill(38, 64, 46);
     textSize(14);
-    text(title, x + w / 2f, y + 15);
+    text("그래프 색상", 920, 555);
+    for (int i = 0; i < speciesNames.length; i++) {
+      int column = i % 2;
+      int row = i / 2;
+      fill(speciesColors[i]);
+      stroke(90, 100, 80);
+      ellipse(930 + column * 140, 594 + row * 28, 12, 12);
+      noStroke();
+      fill(38, 64, 46);
+      textSize(12);
+      text(speciesNames[i], 945 + column * 140, 585 + row * 28);
+    }
+    textSize(12);
+    fill(91, 101, 87);
+    String note = selected == null ? "지도에서 동물을 선택하세요."
+      : (cave.open || forestInterior.open ? "표시 이미지: " + animalSprites.substituteName(selected.species)
+        : "입체 모델 · " + speciesNames[selected.species.ordinal()]);
+    if (selected != null) {
+      note += caveIds.contains(selected.id) ? " · 동굴 안" : "";
+    }
+    text(note, 920, 672);
+    drawFollowButton(selected);
   }
 
-  private void label(String title, float x, float y, int ink, int size) {
-    fill(ink);
-    textSize(size);
+  void statBar(String label, float value, float maximum, float y, int barColor) {
     textAlign(LEFT, TOP);
-    text(title, x, y);
+    fill(38, 64, 46);
+    text(label + "  " + nf(value, 1, 0) + " / " + nf(maximum, 1, 0), 920, y);
+    fill(223, 226, 214);
+    rect(920, y + 23, 258, 9, 4);
+    fill(barColor);
+    float fraction = maximum > 0 ? constrain(value / maximum, 0, 1) : 0;
+    rect(920, y + 23, 258 * fraction, 9, 4);
   }
 
-  void press(int x, int y) {
-    lastMouseX = x;
-    lastMouseY = y;
+  String actionName(AnimalState state) {
+    String[] labels = {"탐색", "먹이로 이동", "추격", "공격", "도망", "섭식", "휴식"};
+    return labels[state.ordinal()];
+  }
+
+  AnimalSnapshot selectedAnimal() {
+    for (AnimalSnapshot animal : latest.animals) {
+      if (animal.id == selectedId) return animal;
+    }
+    selectedId = -1;
+    return null;
+  }
+
+  boolean followButtonAt(float x, float y) {
+    return selectedTab == 0 && x >= 920 && x < 1178 && y >= 699 && y < 730;
+  }
+
+  void drawFollowButton(AnimalSnapshot selected) {
+    noStroke();
+    fill(selected == null ? color(216, 221, 207) : color(54, 91, 64));
+    rect(920, 699, 258, 31, 4);
+    fill(selected == null ? color(115, 125, 108) : color(255));
+    textAlign(CENTER, CENTER);
+    textSize(13);
+    text(world3D.followId >= 0 ? "전체 관찰 시점으로" : "선택한 동물 시점으로", 1049, 714);
+    textAlign(LEFT, TOP);
+  }
+
+  void resetCamera() {
+    world3D.reset();
+    camera.reset();
+  }
+
+  void beginOrbit(float x, float y) {
+    if (overMapLabel(x, y) || !camera.contains(x, y) || cave.open || forestInterior.open || world3D.followId >= 0) return;
+    orbiting = true;
+    pressed = false;
+    lastDragX = x;
+    lastDragY = y;
+  }
+
+  boolean backButtonAt(float x, float y) {
+    return (!world3D.area.equals("map") || world3D.followId >= 0)
+      && x >= 768 && x < 884 && y >= 78 && y < 109;
+  }
+
+  void press(float x, float y) {
+    if (backButtonAt(x, y)) {
+      pressedBack = true;
+      pressX = x; pressY = y;
+      pressed = false;
+      return;
+    }
+    if (followButtonAt(x, y)) {
+      pressedFollow = true;
+      pressX = x; pressY = y;
+      pressed = false;
+      pressedTab = -1;
+      return;
+    }
+    if ((cave.open || forestInterior.open) && camera.contains(x, y)) {
+      cavePressed = true;
+      pressed = false;
+      pressedTab = -1;
+      pressX = x;
+      pressY = y;
+      return;
+    }
+    if (controls.press(x, y, selectedTab == 3)) {
+      pressed = false;
+      pressedTab = -1;
+      return;
+    }
+    pressedTab = dashboard.tabAt(x, y);
+    pressed = camera.contains(x, y) && !overMapLabel(x, y);
     dragged = false;
-    draggingMap = overMap(x, y);
+    pressX = lastDragX = x;
+    pressY = lastDragY = y;
   }
 
-  void drag(int x, int y) {
-    if (!draggingMap) return;
-    if (x != lastMouseX || y != lastMouseY) dragged = true;
-    camera.pan(x - lastMouseX, y - lastMouseY);
-    lastMouseX = x;
-    lastMouseY = y;
-  }
-
-  void release(int x, int y) {
-    if (dragged) return;
-    if (draggingMap && overMap(x, y)) {
-      selectAt(x, y);
-    } else if (y < TOP) {
-      toolbarClick(x, y);
-    } else if (x >= MAP_WIDTH) {
-      sidebarClick(x, y);
+  void drag(float x, float y) {
+    if (orbiting) {
+      world3D.camera.orbit(x - lastDragX, y - lastDragY);
+      lastDragX = x; lastDragY = y;
+      return;
     }
+    if (!pressed || world3D.followId >= 0) return;
+    if (!dragged && dist(x, y, pressX, pressY) < 5) return;
+    dragged = true;
+    world3D.pan(x - lastDragX, y - lastDragY);
+    lastDragX = x;
+    lastDragY = y;
   }
 
-  void zoom(int x, int y, float amount) {
-    if (overMap(x, y)) camera.zoomAt(x, y - TOP, amount);
-  }
-
-  private boolean overMap(int x, int y) {
-    return x >= 0 && x < MAP_WIDTH && y >= TOP && y < height
-      && !inside(x, y, 15, TOP + 15, 268, 158);
-  }
-
-  private boolean inside(int x, int y, int left, int top, int w, int h) {
-    return x >= left && x < left + w && y >= top && y < top + h;
-  }
-
-  private void selectAt(int x, int y) {
-    float best = 12 * 12;
-    long id = 0;
-    for (AnimalSnapshot animal : simulation.snapshot().animals) {
-      float dx = camera.x + animal.x * camera.scale - x;
-      float dy = TOP + camera.y + animal.y * camera.scale - y;
-      float distance = dx * dx + dy * dy;
-      if (distance >= best) continue;
-      best = distance;
-      id = animal.id;
+  void release(float x, float y) {
+    if (pressedBack) {
+      pressedBack = false;
+      if (backButtonAt(x, y) && dist(x, y, pressX, pressY) < 5) world3D.overview();
+      return;
     }
-    selectedId = id;
-    if (id != 0) tab = 2;
-  }
-
-  private void toolbarClick(int x, int y) {
-    SimulationState state = simulation.snapshot().state;
-    if (inside(x, y, 14, 13, 88, 32)) {
-      switch (state) {
-        case READY:
-          simulation.applyRequest(new SimulationRequest(new StartSettings(cats, martens, interval)));
-          break;
-        case RUNNING: simulation.applyRequest(new SimulationRequest(CommandType.PAUSE)); break;
-        case PAUSED: simulation.applyRequest(new SimulationRequest(CommandType.RESUME)); break;
-        default: break;
+    if (orbiting) { orbiting = false; return; }
+    if (pressedFollow) {
+      pressedFollow = false;
+      if (followButtonAt(x, y) && dist(x, y, pressX, pressY) < 5) {
+        if (world3D.followId >= 0) world3D.overview();
+        else if (latest != null && selectedAnimal() != null) {
+          world3D.follow(selectedId);
+          cave.open = false;
+          forestInterior.open = false;
+        }
       }
-      previousFrame = System.nanoTime();
+      return;
     }
-    if (inside(x, y, 108, 13, 70, 32)) {
-      simulation.applyRequest(new SimulationRequest(CommandType.RESET));
-      selectedId = 0;
-      camera.reset(MAP_WIDTH, height - TOP);
-    }
-    for (int index = 0; index < speeds.length; index++) {
-      if (inside(x, y, 202 + index * 60, 13, 54, 32)) {
-        simulation.applyRequest(new SimulationRequest(speeds[index]));
+    if (cavePressed) {
+      cavePressed = false;
+      if (dist(x, y, pressX, pressY) < 5) {
+        if (cave.closeAt(x, y) && cave.closeAt(pressX, pressY)) {
+          cave.open = false;
+          forestInterior.open = false;
+        } else if (forestInterior.open) {
+          long clicked = forestInterior.animalAt(x, y, latest, caveIds);
+          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+        } else {
+          long clicked = cave.animalAt(x, y, caveIds);
+          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+        }
       }
+      return;
     }
+    // 클릭 직전 최신 상태로 요청 가능 여부를 다시 판단한다.
+    if (currentSource != null) controls.connect(currentSource.snapshot(), currentSource);
+    if (controls.release(x, y, selectedTab == 3)) {
+      pressed = false;
+      return;
+    }
+    if (pressedTab >= 0) {
+      if (pressedTab == dashboard.tabAt(x, y) && dist(x, y, pressX, pressY) < 5) {
+        selectedTab = pressedTab;
+      }
+      pressedTab = -1;
+      pressed = false;
+      return;
+    }
+    if (pressed && !dragged && dist(x, y, pressX, pressY) >= 5) {
+      drag(x, y);
+    }
+    if (pressed && !dragged && camera.contains(x, y) && latest != null) {
+      if (world3D.followId >= 0) { pressed = false; return; }
+      long clickedAnimal = world3D.pick(x, y);
+      if (clickedAnimal >= 0) {
+        selectedId = clickedAnimal;
+        selectedTab = 0;
+      } else if (world3D.caveAt(x, y)) {
+        world3D.enterArea("cave");
+        selectedId = -1;
+      } else if (world3D.forestAt(x, y)) {
+        world3D.enterArea("forest");
+        selectedId = -1;
+      } else selectedId = -1;
+    }
+    pressed = false;
   }
 
-  private void sidebarClick(int x, int y) {
-    for (int index = 0; index < tabs.length; index++) {
-      if (inside(x, y, MAP_WIDTH + 14 + index * 110, TOP + 14, 104, 32)) tab = index;
-    }
-    if (simulation.snapshot().state != SimulationState.READY) return;
-    for (int index = 0; index < 3; index++) {
-      int top = 554 + index * 45;
-      int delta = 0;
-      if (inside(x, y, MAP_WIDTH + 214, top, 42, 32)) delta = -1;
-      if (inside(x, y, MAP_WIDTH + 266, top, 42, 32)) delta = 1;
-      if (index == 0) cats = constrain(cats + 2 * delta, 0, 20);
-      if (index == 1) martens = constrain(martens + 2 * delta, 0, 20);
-      if (index == 2) interval = constrain((float) interval + 0.25f * delta, 0.5f, 2);
-    }
+  boolean overMapLabel(float x, float y) {
+    return dashboard.smallPyramidContains(x, y);
+  }
+
+  void closeInterior() {
+    if (world3D.rabbitPreview) { world3D.rabbitPreview = false; return; }
+    if (world3D.followId >= 0 || !world3D.area.equals("map")) world3D.overview();
+    if (forestInterior.open) forestInterior.open = false;
+    else if (cave.open) cave.open = false;
+    // 내부를 누른 채 Esc를 눌렀을 때 지도에 클릭이 이어지지 않도록 취소한다.
+    cavePressed = false;
+    pressedFollow = false;
+    pressedBack = false;
+    orbiting = false;
+    pressed = false;
+    pressedTab = -1;
+    controls.pressedButton = -1;
+  }
+
+  void wheel(float x, float y, float count) {
+    if (overMapLabel(x, y)) return;
+    if (!cave.open && !forestInterior.open && world3D.followId < 0 && camera.contains(x, y)) world3D.camera.zoom(count);
   }
 }

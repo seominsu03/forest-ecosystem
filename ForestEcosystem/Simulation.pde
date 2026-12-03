@@ -6,7 +6,7 @@ class Simulation {
   private final List<Animal> animals = new ArrayList<Animal>();
   private final SpatialGrid<Animal> animalGrid = new SpatialGrid<Animal>();
   private final List<Animal> nearbyAnimals = new ArrayList<Animal>();
-  private List<PopulationEvent> events = new ArrayList<PopulationEvent>();
+  private final List<PopulationEvent> events = new ArrayList<PopulationEvent>();
   private final DisasterController disasters = new DisasterController();
   private DisasterSnapshot disaster = disasters.current();
   private long nextAnimalId, nextEventId;
@@ -128,10 +128,24 @@ class Simulation {
     state = SimulationState.READY;
   }
 
-  List<PopulationEvent> drainPopulationEvents() {
-    List<PopulationEvent> result = events;
-    events = new ArrayList<PopulationEvent>();
-    return result;
+  List<PopulationEvent> populationEventsAfter(long eventId) {
+    if (eventId >= events.size()) return Collections.emptyList();
+    int start = (int) Math.max(0L, eventId);
+    return new ArrayList<PopulationEvent>(events.subList(start, events.size()));
+  }
+
+  List<Long> caveAnimalIds() {
+    List<Long> result = new ArrayList<Long>();
+    for (Animal animal : animals) if (animal.inCave) result.add(animal.id);
+    return Collections.unmodifiableList(result);
+  }
+
+  List<CavePlacement> cavePlacements() {
+    List<CavePlacement> result = new ArrayList<CavePlacement>();
+    for (Animal animal : animals) {
+      if (animal.inCave) result.add(new CavePlacement(animal.id, animal.caveInsideX, animal.caveInsideY));
+    }
+    return Collections.unmodifiableList(result);
   }
 
   private void advanceStep() {
@@ -142,7 +156,7 @@ class Simulation {
     for (Animal animal : animals) {
       animal.spendEnergy();
       if (animal.energy <= 0) animal.health -= (float) (3 * EcosystemConfig.STEP_SECONDS);
-      if (inFire(animal.x, animal.y)) animal.health -= (float) (8 * EcosystemConfig.STEP_SECONDS);
+      if (!animal.inCave && inFire(animal.x, animal.y)) animal.health -= (float) (8 * EcosystemConfig.STEP_SECONDS);
       if (animal.age(now) >= animal.lifespanSeconds) animal.health = 0;
       if (animal.health <= 0) continue;
       float oldX = animal.x;
@@ -189,10 +203,13 @@ class Simulation {
 
   private void moveAndFeed(Animal animal) {
     boolean herbivore = animal.eatsGrassAsPrimaryFood();
-    float range = animal.profile.visionRange;
-    if (animal.species == Species.LEOPARD_CAT) range *= config.isNight(step) ? 1.35f : 0.65f;
-    Animal visible = nearestAnimal(animal, herbivore, range);
+    float range = animal.visionRange(config.isNight(step));
+    Animal visible = animal.inCave ? null : nearestAnimal(animal, herbivore, range);
     if (herbivore && flee(animal, visible)) {
+      animal.forageSteps = 0;
+      return;
+    }
+    if (animal.updateShelter()) {
       animal.forageSteps = 0;
       return;
     }
@@ -241,11 +258,12 @@ class Simulation {
     Animal nearest = null;
     float best = Float.POSITIVE_INFINITY;
     for (Animal other : nearbyAnimals) {
-      if (other.health <= 0) continue;
+      if (other.health <= 0 || other.inCave) continue;
       boolean matches = threat ? config.hunts(other.species, animal.species)
         : config.hunts(animal.species, other.species);
       float distance = squaredDistance(animal.x, animal.y, other.x, other.y);
-      if (!matches || distance >= best || !animal.canSee(other.x, other.y, range)) continue;
+      if (!matches || distance >= best || !animal.canSee(other.x, other.y, range)
+          || !forestTerrain.clearPath(animal.x, animal.y, other.x, other.y)) continue;
       nearest = other;
       best = distance;
     }
@@ -274,7 +292,7 @@ class Simulation {
       hunter.lastSeenY = visible.y;
       hunter.seekingGrass = false;
     }
-    if (hunter.prey == null || hunter.prey.health <= 0
+    if (hunter.prey == null || hunter.prey.health <= 0 || hunter.prey.inCave
         || (visible == null && squaredDistance(hunter.x, hunter.y, hunter.lastSeenX, hunter.lastSeenY) < 0.01f)) {
       hunter.prey = null;
       return false;
@@ -292,8 +310,9 @@ class Simulation {
 
   private void attack(Animal hunter) {
     Animal prey = hunter.prey;
-    if (prey == null || prey.health <= 0 || step < hunter.nextAttackStep
-        || squaredDistance(hunter.x, hunter.y, prey.x, prey.y) > sq(2.5f)) return;
+    if (prey == null || prey.inCave || prey.health <= 0 || step < hunter.nextAttackStep
+        || squaredDistance(hunter.x, hunter.y, prey.x, prey.y) > sq(2.5f)
+        || !forestTerrain.clearPath(hunter.x, hunter.y, prey.x, prey.y)) return;
     hunter.nextAttackStep = step + 16;
     hunter.state = AnimalState.ATTACK;
     hunter.lastAttackStep = step;
@@ -313,7 +332,7 @@ class Simulation {
       animalGrid.collectNearby(mother.x, mother.y, 3, nearbyAnimals);
       for (Animal father : nearbyAnimals) {
         if (father.species != mother.species || father.sex != Sex.MALE || !canBreed(father, now)
-            || squaredDistance(mother.x, mother.y, father.x, father.y) > 9) continue;
+            || !canMeet(mother, father)) continue;
         long interval = Math.round(mother.profile.reproductionIntervalSeconds
           * startSettings.reproductionIntervalMultiplier / EcosystemConfig.STEP_SECONDS);
         mother.nextBirthStep = father.nextBirthStep = step + interval;
@@ -323,12 +342,26 @@ class Simulation {
         Animal child = new Animal(++nextAnimalId, mother.species, sex, mother.profile, now, true);
         child.x = (mother.x + father.x) / 2;
         child.y = (mother.y + father.y) / 2;
+        if (mother.inCave) {
+          child.inCave = true;
+          child.caveInsideX = child.caveRestX = (mother.caveInsideX + father.caveInsideX) / 2;
+          child.caveInsideY = child.caveRestY = (mother.caveInsideY + father.caveInsideY) / 2;
+        }
         animals.add(child);
         animalGrid.add(child, child.x, child.y);
         record(child.species, PopulationEventType.BIRTH);
         break;
       }
     }
+  }
+
+  private boolean canMeet(Animal mother, Animal father) {
+    if (mother.inCave != father.inCave) return false;
+    if (mother.inCave) {
+      return squaredDistance(mother.caveInsideX, mother.caveInsideY, father.caveInsideX, father.caveInsideY) <= 9;
+    }
+    return squaredDistance(mother.x, mother.y, father.x, father.y) <= 9
+      && forestTerrain.clearPath(mother.x, mother.y, father.x, father.y);
   }
 
   private boolean canBreed(Animal animal, double now) {
@@ -349,7 +382,7 @@ class Simulation {
     List<AnimalSnapshot> animalSnapshots = new ArrayList<AnimalSnapshot>(animals.size());
     List<PlantSnapshot> plantSnapshots = new ArrayList<PlantSnapshot>(plants.size());
     for (Animal animal : animals) {
-      animalSnapshots.add(animal.snapshot(step * EcosystemConfig.STEP_SECONDS));
+      animalSnapshots.add(animal.snapshot(step * EcosystemConfig.STEP_SECONDS, config.isNight(step)));
     }
     for (Plant plant : plants) {
       plantSnapshots.add(plant.snapshot());
