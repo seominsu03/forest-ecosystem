@@ -11,7 +11,7 @@
 # Cave source artwork is installed locally
 /ForestEcosystem/data/cave/*.png
 
-# Locally converted third-party animal meshes/textures/animation data
-/ForestEcosystem/data/models3d/*/
+# Runtime 3D models under data/models3d are tracked with attribution.
+# Original downloads remain excluded under /에셋원본/.
 
 /tools/.asset-tools/

@@ -156,8 +156,12 @@ class Model:
     def convert(self,key):
         folder=DEST/key;folder.mkdir(parents=True,exist_ok=True)
         textures=[]
+        used_images=set()
+        for material in self.d.get('materials',[]):
+            base=material.get('pbrMetallicRoughness',{}).get('baseColorTexture')
+            if base is not None:used_images.add(self.d['textures'][base['index']]['source'])
         for i,img in enumerate(self.d.get('images',[])):
-            if 'bufferView' not in img:continue
+            if i not in used_images or 'bufferView' not in img:continue
             view=self.d['bufferViews'][img['bufferView']];offset=view.get('byteOffset',0)
             ext='png' if img.get('mimeType')=='image/png' else 'jpg'
             name=f'texture_{i}.{ext}';(folder/name).write_bytes(self.blob[offset:offset+view['byteLength']]);textures.append((i,name))
@@ -183,7 +187,6 @@ class Model:
         clips=['idle','walk','run']
         if 'eat' in self.clips:clips.append('eat')
         elif 'graze' in self.clips:clips.append('graze')
-        if 'sit' in self.clips:clips.append('sit')
         for clip in clips:
             duration=self.clips.get(clip,(.9 if clip=='walk' else .6 if clip=='run' else 3,[]))[0]
             frames=12 if clip=='idle' else 24
@@ -216,6 +219,6 @@ def main():
     DEST.mkdir(exist_ok=True)
     for key,file in [('roe_deer','roe_deer_vinish.glb'),('water_deer','고라니_수정본/water_deer_modified.glb'),('leopard_cat','bengal_cat_vinish.glb'),('marten','ferret_poly_google.glb')]:
         Model(SOURCES/file,key=='marten').convert(key)
-    (DEST/'SOURCES.md').write_text('''# 외부 동물 3D 모델\n\n- 노루: Roe Deer Buck — vinish.dev, https://vinish.dev/free-3d-models/deer-elk-and-moose, CC BY 4.0. 압축 tevy 모델 대신 비압축 원본 사용.\n- 고라니: White-Tailed Doe — vinish.dev, 같은 페이지, CC BY 4.0. 황갈색 털·꼬리·목·주둥이·송곳니 수정.\n- 삵 대체: Bengal Cat — vinish.dev, https://vinish.dev/free-3d-models/cats, CC BY 4.0. 경량화 및 원본 동작 베이크.\n- 담비 대체: Ferret — Poly by Google, https://poly.pizza/m/4I1SBFHWuSo, Creative Commons Attribution (정확한 버전 확인 전 재배포 보류). 정적 메시 경량화 후 걷기·달리기·꼬리 움직임을 절차적으로 생성.\n\nCC BY 4.0: https://creativecommons.org/licenses/by/4.0/\n수정 공통: 좌표·크기 정규화, 메시 경량화, GLB 동작을 CPU 계산한 위치·법선 프레임으로 변환. 원본 이미지 텍스처 유지. 노루·고라니·삵은 원본 동작 데이터, 담비는 원본에 없던 단순화된 메시 변형 동작이다. 별도 GLB 로더나 런타임 라이브러리가 필요하지 않다.\n\n원본과 변환본은 로컬 에셋이다. 앱 실행·Processing 빌드·테스트 미수행.\n''',encoding='utf-8')
+    (DEST/'SOURCES.md').write_text('''# 외부 동물 3D 모델\n\n- 노루: Roe Deer Buck — vinish.dev, https://vinish.dev/free-3d-models/deer-elk-and-moose, CC BY 4.0. 압축 tevy 모델 대신 비압축 원본 사용.\n- 고라니: White-Tailed Doe — vinish.dev, 같은 페이지, CC BY 4.0. 황갈색 털·꼬리·목·주둥이·송곳니 수정.\n- 삵 대체: Bengal Cat — vinish.dev, https://vinish.dev/free-3d-models/cats, CC BY 4.0. 경량화 및 원본 동작 베이크.\n- 담비 대체: Ferret — Poly by Google, https://poly.pizza/m/4I1SBFHWuSo, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 정적 메시 경량화 후 걷기·달리기·꼬리 움직임을 절차적으로 생성.\n\nCC BY 4.0: https://creativecommons.org/licenses/by/4.0/\n수정 공통: 좌표·크기 정규화, 메시 경량화, GLB 동작을 CPU 계산한 위치·법선 프레임으로 변환. 원본 이미지 텍스처 유지. 노루·고라니·삵은 원본 동작 데이터, 담비는 원본에 없던 단순화된 메시 변형 동작이다. 별도 GLB 로더나 런타임 라이브러리가 필요하지 않다.\n\n원본 GLB는 로컬에 보존하고 실행에 필요한 변환 데이터·텍스처는 Git에 포함한다. 제작자·라이선스·수정 고지는 각 모델 폴더 NOTICE.md를 참조한다. 앱 실행·Processing 빌드·테스트 미수행.\n''',encoding='utf-8')
 
 if __name__=='__main__':main()
