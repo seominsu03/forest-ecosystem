@@ -50,12 +50,34 @@ enum PopulationEventType {
   DEATH
 }
 
+enum DeathCause {
+  PREDATION, STARVATION, OLD_AGE, WILDFIRE, LIGHTNING
+}
+
+enum WeatherType {
+  CLEAR, CLOUDY, RAIN
+}
+
+class LightningStrike {
+  final long step;
+  final float x, y, radius;
+
+  LightningStrike(long step, float x, float y, float radius) {
+    this.step = step;
+    this.x = x;
+    this.y = y;
+    this.radius = radius;
+  }
+}
+
 enum CommandType {
   START,
   PAUSE,
   RESUME,
   RESET,
-  SET_SPEED
+  SET_SPEED,
+  SET_WEATHER,
+  STRIKE_LIGHTNING
 }
 
 class AnimalSnapshot {
@@ -183,6 +205,8 @@ class SimulationSnapshot {
   final Map<Species, Integer> populationCounts;
   final int activePlantCount;
   final DisasterSnapshot disaster;
+  final WeatherType weather;
+  final LightningStrike lightning;
 
   SimulationSnapshot(
     long runId,
@@ -197,6 +221,14 @@ class SimulationSnapshot {
     int activePlantCount,
     DisasterSnapshot disaster
   ) {
+    this(runId, step, state, speedMultiplier, mapWidth, mapHeight, animals, plants, populationCounts,
+      activePlantCount, disaster, WeatherType.CLEAR, null);
+  }
+
+  SimulationSnapshot(long runId, long step, SimulationState state, double speedMultiplier,
+    float mapWidth, float mapHeight, List<AnimalSnapshot> animals, List<PlantSnapshot> plants,
+    Map<Species, Integer> populationCounts, int activePlantCount, DisasterSnapshot disaster,
+    WeatherType weather, LightningStrike lightning) {
     this.runId = runId;
     this.step = step;
     this.state = Objects.requireNonNull(state, "state");
@@ -208,6 +240,8 @@ class SimulationSnapshot {
     this.populationCounts = copyPopulationCounts(populationCounts);
     this.activePlantCount = activePlantCount;
     this.disaster = Objects.requireNonNull(disaster, "disaster");
+    this.weather = Objects.requireNonNull(weather, "weather");
+    this.lightning = lightning;
   }
 
   double simulationSeconds() {
@@ -235,19 +269,22 @@ class PopulationEvent {
   final long step;
   final Species species;
   final PopulationEventType type;
+  final DeathCause deathCause;
 
   PopulationEvent(
     long runId,
     long eventId,
     long step,
     Species species,
-    PopulationEventType type
+    PopulationEventType type,
+    DeathCause deathCause
   ) {
     this.runId = runId;
     this.eventId = eventId;
     this.step = step;
     this.species = Objects.requireNonNull(species, "species");
     this.type = Objects.requireNonNull(type, "type");
+    this.deathCause = deathCause;
   }
 
   int delta() {
@@ -280,26 +317,37 @@ class SimulationRequest {
   final CommandType type;
   final StartSettings startSettings;
   final double speedMultiplier;
+  final WeatherType weather;
 
   SimulationRequest(CommandType type) {
     this.type = Objects.requireNonNull(type, "type");
-    if (type == CommandType.START || type == CommandType.SET_SPEED) {
-      throw new IllegalArgumentException("START and SET_SPEED require a payload.");
+    if (type == CommandType.START || type == CommandType.SET_SPEED || type == CommandType.SET_WEATHER) {
+      throw new IllegalArgumentException("This command requires a payload.");
     }
     this.startSettings = null;
     this.speedMultiplier = 1.0;
+    this.weather = null;
   }
 
   SimulationRequest(StartSettings startSettings) {
     this.type = CommandType.START;
     this.startSettings = Objects.requireNonNull(startSettings, "startSettings");
     this.speedMultiplier = 1.0;
+    this.weather = null;
   }
 
   SimulationRequest(double speedMultiplier) {
     this.type = CommandType.SET_SPEED;
     this.startSettings = null;
     this.speedMultiplier = speedMultiplier;
+    this.weather = null;
+  }
+
+  SimulationRequest(WeatherType weather) {
+    this.type = CommandType.SET_WEATHER;
+    this.startSettings = null;
+    this.speedMultiplier = 1.0;
+    this.weather = Objects.requireNonNull(weather, "weather");
   }
 }
 

@@ -1,5 +1,5 @@
 class Plant {
-  private static final int REGROWTH_TICKS = (int) (30 / EcosystemConfig.STEP_SECONDS) * 2;
+  private static final int REGROWTH_TICKS = (int) (30 / EcosystemConfig.STEP_SECONDS) * 8;
   final long id;
   float x, y;
   boolean active = true;
@@ -15,8 +15,9 @@ class Plant {
     remainingTicks = REGROWTH_TICKS;
   }
 
-  boolean regrow(DisasterSnapshot disaster) {
-    remainingTicks -= disaster.type == DisasterType.DROUGHT ? 1 : 2;
+  boolean regrow(DisasterSnapshot disaster, WeatherType weather) {
+    int normalRate = weather == WeatherType.RAIN ? 10 : 8;
+    remainingTicks -= disaster.type == DisasterType.DROUGHT ? normalRate / 2 : normalRate;
     if (remainingTicks > 0) return false;
     replant(disaster);
     return true;

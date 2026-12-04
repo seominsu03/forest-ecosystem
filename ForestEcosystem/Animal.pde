@@ -13,6 +13,8 @@ class Animal {
   final double initialAgeSeconds, lifespanSeconds, bornAtSeconds;
   long nextAttackStep, nextBirthStep, lastPreySeenStep, lastFedStep = -1, lastAttackStep = -1;
   boolean exhausted, healing, seekingGrass;
+  long nextHuntStep;
+  DeathCause deathCause;
   Animal prey;
   float lastSeenX, lastSeenY, fleeDirection;
   long fleeUntilStep;
@@ -127,13 +129,13 @@ class Animal {
     fleeDirection = directionRadians;
   }
 
-  Plant nearestVisiblePlant(List<Plant> candidates) {
+  Plant nearestVisiblePlant(List<Plant> candidates, float range) {
     Plant nearest = null;
     float nearestDistanceSquared = Float.POSITIVE_INFINITY;
     float forwardX = cos(directionRadians);
     float forwardY = sin(directionRadians);
     float minimumCosine = cos(profile.visionAngleRadians / 2);
-    float rangeSquared = profile.visionRange * profile.visionRange;
+    float rangeSquared = range * range;
     for (Plant plant : candidates) {
       float dx = plant.x - x;
       float dy = plant.y - y;
@@ -257,10 +259,10 @@ class Animal {
     return species == Species.LEOPARD_CAT ? profile.visionRange * (night ? 1.35f : 0.65f) : profile.visionRange;
   }
 
-  AnimalSnapshot snapshot(double elapsedSeconds, boolean night) {
+  AnimalSnapshot snapshot(double elapsedSeconds, float effectiveVisionRange) {
     return new AnimalSnapshot(id, species, sex, state, x, y, directionRadians,
       health, profile.maxHealth, energy, EcosystemConfig.MAX_ENERGY, stamina, EcosystemConfig.MAX_STAMINA,
       age(elapsedSeconds), lifespanSeconds, profile.baseSpeed,
-      profile.sprintSpeed, visionRange(night), profile.visionAngleRadians, lastAttackStep, lastFedStep);
+      profile.sprintSpeed, effectiveVisionRange, profile.visionAngleRadians, lastAttackStep, lastFedStep);
   }
 }

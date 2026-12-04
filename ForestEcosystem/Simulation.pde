@@ -2,6 +2,15 @@
 // 구현 기준은 ../문서/개발가이드.md를 따른다.
 class Simulation {
   private static final double STEP_ROUNDING_TOLERANCE = 1e-12d;
+  private static final long DIGESTION_STEPS = (long) (45 / EcosystemConfig.STEP_SECONDS);
+  private static final float HUNT_ENERGY = 50;
+  private static final float FULL_PREY_DETECTION_COUNT = 20;
+  private static final long WEATHER_STEPS = (long) (15 / EcosystemConfig.STEP_SECONDS);
+  private static final long LIGHTNING_DISPLAY_STEPS = (long) (0.6 / EcosystemConfig.STEP_SECONDS + 0.5);
+  private static final float LIGHTNING_RADIUS = 2;
+  private WeatherType weather = WeatherType.CLEAR;
+  private long weatherEndStep;
+  private LightningStrike lightning;
   private final EcosystemConfig config = new EcosystemConfig();
   private final List<Animal> animals = new ArrayList<Animal>();
   private final SpatialGrid<Animal> animalGrid = new SpatialGrid<Animal>();
@@ -48,6 +57,17 @@ class Simulation {
         double speed = request.speedMultiplier;
         if (speed != 0.5 && speed != 1.0 && speed != 3.0) return false;
         speedMultiplier = speed;
+        break;
+      case SET_WEATHER:
+        if (state != SimulationState.RUNNING) return false;
+        if (weather != request.weather) {
+          weather = request.weather;
+          weatherEndStep = step + WEATHER_STEPS;
+        }
+        break;
+      case STRIKE_LIGHTNING:
+        if (state != SimulationState.RUNNING) return false;
+        strikeLightning();
         break;
     }
     latestSnapshot = captureSnapshot();
@@ -113,6 +133,9 @@ class Simulation {
     events.clear();
     nextAnimalId = nextEventId = 0;
     activePlants = 0;
+    weather = WeatherType.CLEAR;
+    weatherEndStep = 0;
+    lightning = null;
     disasters.reset();
     disaster = disasters.current();
     plants.clear();
@@ -150,14 +173,18 @@ class Simulation {
 
   private void advanceStep() {
     step++;
+    if (step >= weatherEndStep) weather = WeatherType.CLEAR;
+    if (lightning != null && step - lightning.step >= LIGHTNING_DISPLAY_STEPS) lightning = null;
     disaster = disasters.update(step);
     updatePlants();
     double now = step * EcosystemConfig.STEP_SECONDS;
     for (Animal animal : animals) {
       animal.spendEnergy();
-      if (animal.energy <= 0) animal.health -= (float) (3 * EcosystemConfig.STEP_SECONDS);
-      if (!animal.inCave && inFire(animal.x, animal.y)) animal.health -= (float) (8 * EcosystemConfig.STEP_SECONDS);
-      if (animal.age(now) >= animal.lifespanSeconds) animal.health = 0;
+      if (animal.energy <= 0) damage(animal, (float) (3 * EcosystemConfig.STEP_SECONDS), DeathCause.STARVATION);
+      if (!animal.inCave && inFire(animal.x, animal.y)) {
+        damage(animal, (float) (8 * EcosystemConfig.STEP_SECONDS), DeathCause.WILDFIRE);
+      }
+      if (animal.age(now) >= animal.lifespanSeconds) damage(animal, animal.health, DeathCause.OLD_AGE);
       if (animal.health <= 0) continue;
       float oldX = animal.x;
       float oldY = animal.y;
@@ -167,13 +194,39 @@ class Simulation {
     for (Animal hunter : animals) {
       if (hunter.health > 0 && hunter.state == AnimalState.CHASE) attack(hunter);
     }
+    removeDead();
+    breed(now);
+    finishIfEmpty();
+  }
+
+  private void strikeLightning() {
+    lightning = new LightningStrike(step, random(EcosystemConfig.MAP_WIDTH),
+      random(EcosystemConfig.MAP_HEIGHT), LIGHTNING_RADIUS);
+    for (Animal animal : animals) {
+      if (!animal.inCave && squaredDistance(animal.x, animal.y, lightning.x, lightning.y) <= sq(lightning.radius)) {
+        damage(animal, animal.health, DeathCause.LIGHTNING);
+      }
+    }
+    removeDead();
+    finishIfEmpty();
+  }
+
+  private void damage(Animal animal, float amount, DeathCause cause) {
+    if (animal.health <= 0) return;
+    animal.health = max(0, animal.health - amount);
+    if (animal.health == 0) animal.deathCause = cause;
+  }
+
+  private void removeDead() {
     animals.removeIf(animal -> {
       if (animal.health > 0) return false;
       animalGrid.remove(animal, animal.x, animal.y);
-      record(animal.species, PopulationEventType.DEATH);
+      record(animal.species, PopulationEventType.DEATH, animal.deathCause);
       return true;
     });
-    breed(now);
+  }
+
+  private void finishIfEmpty() {
     if (animals.isEmpty()) {
       pendingSeconds = 0;
       state = SimulationState.FINISHED;
@@ -183,7 +236,7 @@ class Simulation {
   private void updatePlants() {
     for (Plant plant : plants) {
       if (plant.active && inFire(plant.x, plant.y)) consume(plant);
-      if (!plant.active && plant.regrow(disaster)) {
+      if (!plant.active && plant.regrow(disaster, weather)) {
         plantGrid.add(plant, plant.x, plant.y);
         activePlants++;
       }
@@ -203,7 +256,7 @@ class Simulation {
 
   private void moveAndFeed(Animal animal) {
     boolean herbivore = animal.eatsGrassAsPrimaryFood();
-    float range = animal.visionRange(config.isNight(step));
+    float range = effectiveVisionRange(animal);
     Animal visible = animal.inCave ? null : nearestAnimal(animal, herbivore, range);
     if (herbivore && flee(animal, visible)) {
       animal.forageSteps = 0;
@@ -231,7 +284,7 @@ class Simulation {
     Plant target = null;
     if (animal.hungry() && (herbivore || animal.seekingGrass)) {
       plantGrid.collectNearby(animal.x, animal.y, range, nearbyPlants);
-      target = animal.nearestVisiblePlant(nearbyPlants);
+      target = animal.nearestVisiblePlant(nearbyPlants, range);
     }
     animal.move(target);
     if (animal.eatGrassIfInReach(target)) {
@@ -262,7 +315,11 @@ class Simulation {
       boolean matches = threat ? config.hunts(other.species, animal.species)
         : config.hunts(animal.species, other.species);
       float distance = squaredDistance(animal.x, animal.y, other.x, other.y);
-      if (!matches || distance >= best || !animal.canSee(other.x, other.y, range)
+      if (!matches || distance >= best) continue;
+      // Sparse prey are harder to find, but can still be hunted at close range.
+      float detectionRange = threat ? range
+        : range * constrain(counts.get(other.species) / FULL_PREY_DETECTION_COUNT, 0.15f, 1);
+      if (!animal.canSee(other.x, other.y, detectionRange)
           || !forestTerrain.clearPath(animal.x, animal.y, other.x, other.y)) continue;
       nearest = other;
       best = distance;
@@ -282,7 +339,7 @@ class Simulation {
   }
 
   private boolean chase(Animal hunter, Animal visible) {
-    if (!hunter.hungry()) {
+    if (hunter.energy > HUNT_ENERGY || step < hunter.nextHuntStep) {
       hunter.prey = null;
       return false;
     }
@@ -316,10 +373,11 @@ class Simulation {
     hunter.nextAttackStep = step + 16;
     hunter.state = AnimalState.ATTACK;
     hunter.lastAttackStep = step;
-    prey.health -= hunter.profile.attackDamage;
+    damage(prey, hunter.profile.attackDamage, DeathCause.PREDATION);
     if (prey.health <= 0) {
       hunter.feed(config.preyEnergy(prey.species));
       hunter.lastFedStep = step;
+      hunter.nextHuntStep = step + DIGESTION_STEPS;
       hunter.prey = null;
     }
   }
@@ -349,7 +407,7 @@ class Simulation {
         }
         animals.add(child);
         animalGrid.add(child, child.x, child.y);
-        record(child.species, PopulationEventType.BIRTH);
+        record(child.species, PopulationEventType.BIRTH, null);
         break;
       }
     }
@@ -368,8 +426,8 @@ class Simulation {
     return step >= animal.nextBirthStep && animal.age(now) >= animal.profile.maturitySeconds;
   }
 
-  private void record(Species species, PopulationEventType type) {
-    PopulationEvent event = new PopulationEvent(runId, ++nextEventId, step, species, type);
+  private void record(Species species, PopulationEventType type, DeathCause cause) {
+    PopulationEvent event = new PopulationEvent(runId, ++nextEventId, step, species, type, cause);
     counts.put(species, counts.get(species) + event.delta());
     events.add(event);
   }
@@ -378,16 +436,21 @@ class Simulation {
     return sq(x1 - x2) + sq(y1 - y2);
   }
 
+  private float effectiveVisionRange(Animal animal) {
+    float range = animal.visionRange(config.isNight(step));
+    return weather == WeatherType.CLOUDY ? range * 0.9f : range;
+  }
+
   private SimulationSnapshot captureSnapshot() {
     List<AnimalSnapshot> animalSnapshots = new ArrayList<AnimalSnapshot>(animals.size());
     List<PlantSnapshot> plantSnapshots = new ArrayList<PlantSnapshot>(plants.size());
     for (Animal animal : animals) {
-      animalSnapshots.add(animal.snapshot(step * EcosystemConfig.STEP_SECONDS, config.isNight(step)));
+      animalSnapshots.add(animal.snapshot(step * EcosystemConfig.STEP_SECONDS, effectiveVisionRange(animal)));
     }
     for (Plant plant : plants) {
       plantSnapshots.add(plant.snapshot());
     }
     return new SimulationSnapshot(runId, step, state, speedMultiplier, EcosystemConfig.MAP_WIDTH,
-      EcosystemConfig.MAP_HEIGHT, animalSnapshots, plantSnapshots, counts, activePlants, disaster);
+      EcosystemConfig.MAP_HEIGHT, animalSnapshots, plantSnapshots, counts, activePlants, disaster, weather, lightning);
   }
 }
