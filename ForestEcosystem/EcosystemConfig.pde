@@ -13,10 +13,10 @@ class EcosystemConfig {
   final Map<Species, SpeciesProfile> profiles = new EnumMap<Species, SpeciesProfile>(Species.class);
 
   EcosystemConfig() {
-    profiles.put(Species.HARE, new SpeciesProfile(5.0f, 9.4f, 23, 120, 65, 1.6, 2.25, 12, 17, 0));
-    profiles.put(Species.VOLE, new SpeciesProfile(4.2f, 7.4f, 16, 105, 42, 0.8, 1.5, 7, 11, 0));
-    profiles.put(Species.ROE_DEER, new SpeciesProfile(4.8f, 9.0f, 26, 135, 100, 2.4, 3, 15, 22, 0));
-    profiles.put(Species.WATER_DEER, new SpeciesProfile(4.5f, 8.1f, 21, 120, 118, 2.4, 3, 14, 20, 0));
+    profiles.put(Species.HARE, new SpeciesProfile(5.0f, 9.4f, 23, 120, 65, 2, 3, 12, 17, 0));
+    profiles.put(Species.VOLE, new SpeciesProfile(4.2f, 7.4f, 16, 105, 42, 1, 2, 7, 11, 0));
+    profiles.put(Species.ROE_DEER, new SpeciesProfile(4.8f, 9.0f, 26, 135, 100, 3, 4, 15, 22, 0));
+    profiles.put(Species.WATER_DEER, new SpeciesProfile(4.5f, 8.1f, 21, 120, 118, 3, 4, 14, 20, 0));
     profiles.put(Species.LEOPARD_CAT, new SpeciesProfile(5.2f, 10.2f, 25, 105, 82, 3, 5, 13, 19, 24));
     profiles.put(Species.MARTEN, new SpeciesProfile(5.0f, 9.6f, 23, 110, 94, 3, 4, 12, 18, 28));
   }

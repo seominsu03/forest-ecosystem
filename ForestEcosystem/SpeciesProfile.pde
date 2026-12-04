@@ -5,7 +5,7 @@ class SpeciesProfile {
   final double maturitySeconds, reproductionIntervalSeconds, minLifespanSeconds, maxLifespanSeconds;
 
   SpeciesProfile(float baseSpeed, float sprintSpeed, float visionRange, float visionAngleDegrees,
-    float maxHealth, double maturityDays, double reproductionDays, int minLifespanDays,
+    float maxHealth, int maturityDays, int reproductionDays, int minLifespanDays,
     int maxLifespanDays, float attackDamage) {
     this.baseSpeed = baseSpeed;
     this.sprintSpeed = sprintSpeed;
