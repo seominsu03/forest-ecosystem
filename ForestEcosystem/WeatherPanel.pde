@@ -23,8 +23,9 @@ class WeatherPanel {
     if (box(px, py, 770, 10, 138, 30)) return 0;
     if (!open) return -1;
     if (box(px, py, x + 210, y + 10, 40, 24)) return 1;
-    if (box(px, py, x + 14, y + 50, 110, 34)) return 2;
-    if (box(px, py, x + 138, y + 50, 110, 34)) return 3;
+    if (box(px, py, x + 14, y + 50, 72, 34)) return 2;
+    if (box(px, py, x + 95, y + 50, 72, 34)) return 3;
+    if (box(px, py, x + 176, y + 50, 72, 34)) return 5;
     if (box(px, py, x + 14, y + 180, 234, 34)) return 4;
     return -1;
   }
@@ -48,6 +49,7 @@ class WeatherPanel {
     if (id == 0) open = !open;
     else if (id == 1) open = false;
     else if (id == 4) { open = false; handPanel.openWindow(); }
+    else if (id == 5) { if (canStrike()) weather.source.submit(new SimulationRequest(CommandType.STRIKE_LIGHTNING)); }
     else weather.setRain(id == 3);
     return true;
   }
@@ -61,10 +63,15 @@ class WeatherPanel {
     popStyle();
   }
 
+  boolean canStrike() {
+    if (weather.source == null) return false;
+    SimulationSnapshot snapshot = weather.source.snapshot();
+    return snapshot.state == SimulationState.RUNNING && snapshot.weather == WeatherType.RAIN;
+  }
   void option(float bx, String label, boolean selected) {
     noStroke(); fill(selected ? color(209, 172, 74) : color(225, 233, 218));
-    rect(bx, y + 50, 110, 34, 4);
-    fill(34, 61, 43); textAlign(CENTER, CENTER); textSize(14); text(label, bx + 55, y + 67);
+    rect(bx, y + 50, 72, 34, 4);
+    fill(34, 61, 43); textAlign(CENTER, CENTER); textSize(14); text(label, bx + 36, y + 67);
   }
 
   void draw() {
@@ -74,16 +81,18 @@ class WeatherPanel {
     fill(37, 66, 46); textAlign(LEFT, TOP); textSize(16); text("날씨", x + 14, y + 13);
     textSize(11); text("닫기", x + 218, y + 15);
     option(x + 14, "맑음", !weather.raining);
-    option(x + 138, "비", weather.raining);
+    option(x + 95, "비", weather.raining);
+    fill(canStrike() ? color(111,87,159) : color(207,214,200));rect(x+176,y+50,72,34,4);
+    fill(canStrike() ? color(255) : color(124,135,119));textAlign(CENTER,CENTER);text("낙뢰",x+212,y+67);
     textAlign(LEFT, TOP); textSize(12); fill(55, 76, 58);
     text(weather.transitioning() ? weather.name() + "으로 전환 중 · " + round(weather.progress() * 100) + "%" : "현재 날씨 · " + weather.name(), x + 14, y + 97);
     fill(215, 224, 206); rect(x + 14, y + 119, 234, 5);
     fill(85, 137, 119); rect(x + 14, y + 119, 234 * weather.progress(), 5);
     fill(75, 92, 73); textSize(11);
     text("1배속 5초 전환 · 일시정지 시 날씨 정지", x + 14, y + 136);
-    text("동굴 내부·동물 미리보기에는 비 표시 제외", x + 14, y + 154);
+    text("낙뢰 버튼: 비 + 진행 중에 사용 가능", x + 14, y + 154);
     fill(54, 91, 64); rect(x + 14, y + 180, 234, 34, 4);
-    fill(255); textAlign(CENTER, CENTER); textSize(13); text("카메라 · 손으로 날씨 변경", x + 131, y + 197);
+    fill(255); textAlign(CENTER, CENTER); textSize(13); text("카메라 · 날씨 / 손하트", x + 131, y + 197);
     popStyle();
   }
 }

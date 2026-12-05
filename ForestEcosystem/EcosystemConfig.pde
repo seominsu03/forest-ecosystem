@@ -7,6 +7,10 @@ class EcosystemConfig {
   static final float MAP_WIDTH = 200;
   static final float MAP_HEIGHT = 150;
   static final int INITIAL_PLANTS = 120;
+  static final double PLANT_REGROWTH_SECONDS = 45;
+  static final int MANUAL_WEATHER_DAYS = 3;
+  static final float WEATHER_CHANGE_CHANCE = 0.5f;
+  static final int INITIAL_LEOPARD_CATS = 6, INITIAL_MARTENS = 6;
   static final float MAX_ENERGY = 100;
   static final float MAX_STAMINA = 100;
 
@@ -44,7 +48,7 @@ class EcosystemConfig {
   }
 
   StartSettings defaultStartSettings() {
-    return new StartSettings(4, 4, 1.0);
+    return new StartSettings(INITIAL_LEOPARD_CATS, INITIAL_MARTENS, 1.0);
   }
 
   int initialCount(Species species, StartSettings settings) {

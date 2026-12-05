@@ -68,19 +68,25 @@ class LightningStrike {
   }
 }
 
-enum NoticeType { WEATHER, LIGHTNING }
+enum NoticeType { WEATHER, LIGHTNING, DISASTER_STARTED, DISASTER_ENDED }
 class SimulationNotice {
   final long runId,id,step;
   final NoticeType type;
+  final DisasterSnapshot disaster;
   final WeatherType weather;
   final LightningStrike lightning;
   SimulationNotice(long runId,long id,long step,WeatherType weather) {
     this.runId=runId;this.id=id;this.step=step;this.weather=weather;
-    this.type=NoticeType.WEATHER;this.lightning=null;
+    this.type=NoticeType.WEATHER;this.lightning=null;this.disaster=null;
   }
   SimulationNotice(long runId,long id,LightningStrike lightning) {
     this.runId=runId;this.id=id;this.step=lightning.step;this.lightning=lightning;
-    this.type=NoticeType.LIGHTNING;this.weather=null;
+    this.type=NoticeType.LIGHTNING;this.weather=null;this.disaster=null;
+  }
+  SimulationNotice(long runId,long id,long step,DisasterSnapshot disaster,boolean started) {
+    this.runId=runId;this.id=id;this.step=step;this.disaster=disaster;
+    this.type=started?NoticeType.DISASTER_STARTED:NoticeType.DISASTER_ENDED;
+    this.weather=null;this.lightning=null;
   }
 }
 

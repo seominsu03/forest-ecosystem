@@ -43,6 +43,7 @@ class SimulationView {
     this.scene = scene;
     world3D = new WorldView3D(scene, weather);
     handWeather = new HandWeatherController(parent, weather);
+    handWeather.world = world3D;
     weatherPanel = new WeatherPanel(weather, handWeather);
   }
 
@@ -120,6 +121,7 @@ class SimulationView {
     image(world3D.canvas, 0, 65);
     if (!world3D.rabbitPreview && !world3D.renderedSpace.equals("cave")) weather.overlay(65, 900, 675);
     world3D.drawLightningFlash();
+    world3D.drawHearts();
     if (world3D.rabbitPreview) {
       noStroke(); fill(33, 59, 43, 225); rect(18, 78, 760, 76, 5);
       fill(250, 247, 231); textSize(14); textAlign(LEFT, TOP);
@@ -134,7 +136,7 @@ class SimulationView {
     if (!world3D.area.equals("map") || world3D.followId >= 0) {
       noStroke(); fill(238, 242, 225); rect(768, 78, 116, 31, 4);
       fill(38, 64, 46); textSize(12); textAlign(CENTER, CENTER);
-      text("전체 보기 · Esc", 826, 93); textAlign(LEFT, TOP);
+      text(world3D.followId>=0?"원래 시점 · Esc":"전체 보기 · Esc", 826, 93); textAlign(LEFT, TOP);
     }
     cave.drawInterior(snapshot, caveIds, animalSprites, selectedId);
     forestInterior.draw(snapshot, caveIds, scene, animalSprites, selectedId);
@@ -183,10 +185,10 @@ class SimulationView {
     fill(247, 247, 231);
     textAlign(LEFT, TOP);
     textSize(20);
-    text(world3D.followId >= 0 ? "동물 · 1인칭 관찰" : world3D.area.equals("cave") ? "동굴 · 3D 관찰"
+    text(world3D.followId >= 0 ? (world3D.firstPerson?"동물 · 1인칭 관찰":"동물 · 3인칭 관찰") : world3D.area.equals("cave") ? "동굴 · 3D 관찰"
       : world3D.area.equals("forest") ? "숲 내부 · 3D 관찰" : "한국 숲 · 3D 관찰", 20, 10);
     textSize(11);
-    text(world3D.followId >= 0 ? "동물 시점 · Esc 전체 보기 · R 카메라 초기화"
+    text(world3D.followId >= 0 ? (world3D.firstPerson ? "1인칭 · 아래 버튼으로 3인칭 전환 · Esc 원래 시점" : "우클릭 회전 · 휠 거리 · Esc 원래 시점 · 아래 버튼 1인칭")
       : "왼쪽 이동 · 오른쪽 회전 · 휠 확대 · T 동물 미리보기", 20, 43);
     controls.drawToolbar();
     dashboard.drawSmallPyramid(snapshot);
@@ -299,7 +301,7 @@ class SimulationView {
     fill(selected == null ? color(115, 125, 108) : color(255));
     textAlign(CENTER, CENTER);
     textSize(13);
-    text(world3D.followId >= 0 ? "전체 관찰 시점으로" : "선택한 동물 시점으로", 1049, 714);
+    text(world3D.followId >= 0 ? (world3D.firstPerson?"3인칭으로 보기":"1인칭으로 보기") : "선택한 동물 가까이 보기", 1049, 714);
     textAlign(LEFT, TOP);
   }
 
@@ -309,7 +311,7 @@ class SimulationView {
   }
 
   void beginOrbit(float x, float y) {
-    if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y) || !camera.contains(x, y) || cave.open || forestInterior.open || world3D.followId >= 0) return;
+    if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y) || !camera.contains(x, y) || cave.open || forestInterior.open || (world3D.followId >= 0 && world3D.firstPerson)) return;
     orbiting = true;
     pressed = false;
     lastDragX = x;
@@ -326,6 +328,11 @@ class SimulationView {
       pressed = false; dragged = false; orbiting = false;
       pressedFollow = false; pressedBack = false; pressedPyramid = false;
       pressedTab = -1; cavePressed = false; controls.pressedButton = -1;
+      return;
+    }
+    if(selectedTab==4 && timeline.press(x,y)) {
+      pressed=false;dragged=false;orbiting=false;pressedTab=-1;
+      pressedFollow=pressedBack=pressedPyramid=cavePressed=false;controls.pressedButton=-1;
       return;
     }
     if (dashboard.smallPyramidHeaderAt(x, y)) {
@@ -370,7 +377,8 @@ class SimulationView {
 
   void drag(float x, float y) {
     if (orbiting) {
-      world3D.camera.orbit(x - lastDragX, y - lastDragY);
+      if(world3D.followId>=0 && !world3D.firstPerson)world3D.camera.orbitFollow(x-lastDragX,y-lastDragY);
+      else world3D.camera.orbit(x - lastDragX, y - lastDragY);
       lastDragX = x; lastDragY = y;
       return;
     }
@@ -384,6 +392,7 @@ class SimulationView {
 
   void release(float x, float y) {
     if (weatherPanel.release(x, y)) return;
+    if (timeline.release(x,y)) return;
     if (pressedPyramid) {
       pressedPyramid = false;
       if (dashboard.smallPyramidHeaderAt(x, y) && dist(x, y, pressX, pressY) < 5) {
@@ -402,7 +411,7 @@ class SimulationView {
     if (pressedFollow) {
       pressedFollow = false;
       if (followButtonAt(x, y) && dist(x, y, pressX, pressY) < 5) {
-        if (world3D.followId >= 0) world3D.overview();
+        if (world3D.followId >= 0) world3D.toggleFollowView();
         else if (latest != null && selectedAnimal() != null) {
           world3D.follow(selectedId);
           cave.open = false;
@@ -488,6 +497,9 @@ class SimulationView {
   void wheel(float x, float y, float count) {
     if (selectedTab == 4 && x >= 900 && y >= 112) { timeline.wheel(count); return; }
     if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y)) return;
-    if (!cave.open && !forestInterior.open && world3D.followId < 0 && camera.contains(x, y)) world3D.camera.zoom(count);
+    if (!cave.open && !forestInterior.open && camera.contains(x,y)) {
+      if(world3D.followId>=0 && !world3D.firstPerson)world3D.camera.zoomFollow(count);
+      else if(world3D.followId<0)world3D.camera.zoom(count);
+    }
   }
 }

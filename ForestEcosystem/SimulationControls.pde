@@ -1,7 +1,7 @@
 // 담당 B. 설정은 다음 START의 입력이며, 진행 상태는 A의 스냅샷만 따른다.
 class SimulationControls {
-  int leopardCats = 4;
-  int martens = 4;
+  int leopardCats = EcosystemConfig.INITIAL_LEOPARD_CATS;
+  int martens = EcosystemConfig.INITIAL_MARTENS;
   int reproductionQuarters = 4;
   int pressedButton = -1;
   float pressedX, pressedY;

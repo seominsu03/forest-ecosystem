@@ -64,22 +64,25 @@ class HandWeatherPanel {
     if(!control.windowOpen)return;
     g.pushStyle();g.noStroke();
     g.fill(247,248,237);g.rect(x,y,w,h,7);g.fill(37,66,46);g.textAlign(LEFT,TOP);g.textSize(18);
-    g.text("손모양으로 날씨 변경",x+18,y+16);g.textSize(12);g.text("닫기",x+w-51,y+18);
+    g.text("손 인식 · 날씨와 손하트",x+18,y+16);g.textSize(12);g.text("닫기",x+w-51,y+18);
     g.fill(27,35,31);g.rect(x+18,y+58,440,330);
     if(control.preview!=null){
       g.pushMatrix();g.translate(x+458,y+58);g.scale(-1,1);g.imageMode(CORNER);g.noTint();g.image(control.preview,0,0,440,330);g.popMatrix();
-      if(control.joints!=null){
+      if(!control.detectedHands.isEmpty()){
         g.pushMatrix();g.translate(x+458,y+58);g.scale(-440.0/control.preview.width,330.0/control.preview.height);
-        g.stroke(control.gesture==1?color(70,240,130):control.gesture==-1?color(255,100,100):color(255,210,80));g.strokeWeight(2);
-        for(int[] chain:control.BONES)for(int i=1;i<chain.length;i++)g.line(control.joints[chain[i-1]].x,control.joints[chain[i-1]].y,control.joints[chain[i]].x,control.joints[chain[i]].y);
-        g.noStroke();g.fill(255);for(PVector point:control.joints)g.ellipse(point.x,point.y,6,6);g.popMatrix();
+        g.stroke(control.heartNow?color(255,115,180):control.gesture==1?color(70,240,130):control.gesture==-1?color(255,100,100):color(255,210,80));g.strokeWeight(2);
+        for(PVector[] hand:control.detectedHands){
+        g.stroke(control.heartNow?color(255,115,180):color(255,210,80));
+        for(int[] chain:control.BONES)for(int i=1;i<chain.length;i++)g.line(hand[chain[i-1]].x,hand[chain[i-1]].y,hand[chain[i]].x,hand[chain[i]].y);
+        g.noStroke();g.fill(255);for(PVector point:hand)g.ellipse(point.x,point.y,6,6);}
+        g.popMatrix();
       }
     }
     g.fill(37,66,46);g.textAlign(LEFT,TOP);g.textSize(13);
-    g.text("엄지 위: 맑음\n엄지 아래: 비\n비: 펼친 손 → 주먹 = 낙뢰\n그 외: 현재 날씨 유지",x+476,y+62,220,90);
-    g.textSize(12);g.text("손목까지 한 손을 보여 주세요.\n측정은 실제 시간 5초입니다.",x+476,y+152,220,55);
+    g.text("엄지 위: 맑음\n엄지 아래: 비\n양손 큰 하트: 하트 효과\n그 외: 현재 날씨 유지",x+476,y+62,220,90);
+    g.textSize(12);g.text("손목까지 손을 보여 주세요.\n측정은 실제 시간 5초입니다.",x+476,y+152,220,55);
     g.text("위 "+control.upVotes+" / 아래 "+control.downVotes+"\n무시 "+control.ignored,x+476,y+219);
-    g.text(control.lightningCandidate?"낙뢰 동작 확인\n5초 종료 후 1회 적용":control.gestureReason,x+476,y+273,220,100);
+    g.textSize(11);g.text(control.heartDiagnostics(),x+476,y+270,220,117);
     g.textSize(10);String camera=control.cameras.length>0?control.cameras[control.cameraIndex]:"카메라 없음";
     g.text("카메라 "+(control.cameraIndex+1)+": "+camera,x+18,y+393,w-36,22);
     g.fill(217,226,208);g.rect(x+18,y+422,w-36,8,3);g.fill(72,143,98);g.rect(x+18,y+422,(w-36)*control.progress(),8,3);

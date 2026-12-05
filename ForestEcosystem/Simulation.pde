@@ -5,8 +5,9 @@ class Simulation {
   private static final long DIGESTION_STEPS = (long) (45 / EcosystemConfig.STEP_SECONDS);
   private static final float HUNT_ENERGY = 50;
   private static final long LIGHTNING_DISPLAY_STEPS = (long) (0.6 / EcosystemConfig.STEP_SECONDS + 0.5);
-  private static final float LIGHTNING_RADIUS = 2;
+  private static final float LIGHTNING_RADIUS = 4;
   private WeatherType weather = WeatherType.CLEAR;
+  private long nextWeatherDecisionStep = EcosystemConfig.DAY_STEPS;
   private long nextStrikeId, nextNoticeId, noticeGeneration;
   private final List<SimulationNotice> notices = new ArrayList<SimulationNotice>();
   private LightningStrike lightning;
@@ -59,10 +60,10 @@ class Simulation {
         break;
       case SET_WEATHER:
         if (request.weather != WeatherType.CLEAR && request.weather != WeatherType.RAIN) return false;
-        if (weather != request.weather) {
-          weather = request.weather;
-          notices.add(new SimulationNotice(runId, ++nextNoticeId, step, weather));
-        }
+        changeWeather(request.weather);
+        // Buttons and deliberate thumb measurements both count as user input.
+        // Re-selecting the same weather renews the hold without a duplicate event.
+        nextWeatherDecisionStep=step+(long)EcosystemConfig.MANUAL_WEATHER_DAYS*EcosystemConfig.DAY_STEPS;
         break;
       case STRIKE_LIGHTNING:
         if (state != SimulationState.RUNNING || weather != WeatherType.RAIN) return false;
@@ -135,6 +136,7 @@ class Simulation {
     activePlants = 0;
     notices.clear(); nextNoticeId = 0; noticeGeneration++; nextStrikeId = 0;
     lightning = null;
+    nextWeatherDecisionStep=(long)EcosystemConfig.MANUAL_WEATHER_DAYS*EcosystemConfig.DAY_STEPS;
     disasters.reset();
     disaster = disasters.current();
     plants.clear();
@@ -173,21 +175,28 @@ class Simulation {
   private void advanceStep() {
     step++;
     if (lightning != null && step - lightning.step >= LIGHTNING_DISPLAY_STEPS) lightning = null;
-    disaster = disasters.update(step);
+    if(step>=nextWeatherDecisionStep) {
+      if(random(1)<EcosystemConfig.WEATHER_CHANGE_CHANCE)
+        changeWeather(weather==WeatherType.RAIN?WeatherType.CLEAR:WeatherType.RAIN);
+      nextWeatherDecisionStep=step+EcosystemConfig.DAY_STEPS;
+    }
+    updateDisaster(disaster,disasters.update(step,weather==WeatherType.RAIN));
     updatePlants();
     double now = step * EcosystemConfig.STEP_SECONDS;
     for (Animal animal : animals) {
+      if (!animal.inCave && inFire(animal.x, animal.y)) {
+        damage(animal, animal.health, DeathCause.WILDFIRE);
+        continue;
+      }
       animal.spendEnergy();
       if (animal.energy <= 0) damage(animal, (float) (3 * EcosystemConfig.STEP_SECONDS), DeathCause.STARVATION);
-      if (!animal.inCave && inFire(animal.x, animal.y)) {
-        damage(animal, (float) (8 * EcosystemConfig.STEP_SECONDS), DeathCause.WILDFIRE);
-      }
       if (animal.age(now) >= animal.lifespanSeconds) damage(animal, animal.health, DeathCause.OLD_AGE);
       if (animal.health <= 0) continue;
       float oldX = animal.x;
       float oldY = animal.y;
       moveAndFeed(animal);
       animalGrid.move(animal, oldX, oldY, animal.x, animal.y);
+      if(!animal.inCave && inFire(animal.x,animal.y))damage(animal,animal.health,DeathCause.WILDFIRE);
     }
     for (Animal hunter : animals) {
       if (hunter.health > 0 && hunter.state == AnimalState.CHASE) attack(hunter);
@@ -195,6 +204,20 @@ class Simulation {
     removeDead();
     breed(now);
     finishIfEmpty();
+  }
+
+  private void changeWeather(WeatherType next) {
+    if(weather!=next) {
+      weather=next;
+      notices.add(new SimulationNotice(runId,++nextNoticeId,step,weather));
+    }
+    if(weather==WeatherType.RAIN)updateDisaster(disaster,disasters.cancelDryDisaster());
+  }
+  private void updateDisaster(DisasterSnapshot previous,DisasterSnapshot next) {
+    disaster=next;
+    if(previous.type==next.type && previous.startStep==next.startStep)return;
+    if(previous.type!=DisasterType.NONE)notices.add(new SimulationNotice(runId,++nextNoticeId,step,previous,false));
+    if(next.type!=DisasterType.NONE)notices.add(new SimulationNotice(runId,++nextNoticeId,step,next,true));
   }
 
   long noticeGeneration() { return noticeGeneration; }
@@ -252,7 +275,7 @@ class Simulation {
   }
 
   private boolean inFire(float x, float y) {
-    return disaster.type == DisasterType.WILDFIRE
+    return disaster.type == DisasterType.WILDFIRE && forestTerrain.isLand(x,y)
       && squaredDistance(x, y, disaster.centerX, disaster.centerY) <= sq(disaster.radius);
   }
 

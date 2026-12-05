@@ -1,5 +1,5 @@
 class Plant {
-  private static final int REGROWTH_TICKS = (int) (30 / EcosystemConfig.STEP_SECONDS) * 8;
+  private static final int REGROWTH_TICKS = (int) (EcosystemConfig.PLANT_REGROWTH_SECONDS / EcosystemConfig.STEP_SECONDS) * 8;
   final long id;
   float x, y;
   boolean active = true;

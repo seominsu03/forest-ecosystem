@@ -10,9 +10,16 @@ class DisasterController {
     disaster = none;
   }
 
-  DisasterSnapshot update(long step) {
+  DisasterSnapshot cancelDryDisaster() {
+    if(disaster.type==DisasterType.DROUGHT || disaster.type==DisasterType.WILDFIRE)disaster=none;
+    return disaster;
+  }
+
+  DisasterSnapshot update(long step,boolean raining) {
+    if(raining)cancelDryDisaster();
     if (step >= disaster.endStep) disaster = none;
     if (disaster != none || step % EcosystemConfig.DAY_STEPS != EcosystemConfig.DAY_STEPS / 4) return disaster;
+    if(raining)return disaster; // Neither drought nor wildfire starts during rain.
     float roll = random(1);
     if (roll < 0.10f) {
       long duration = (1 + (int) random(3)) * EcosystemConfig.DAY_STEPS;
@@ -20,9 +27,9 @@ class DisasterController {
     } else if (roll < 0.15f) {
       float radius = 22;
       long duration = (long) (random(6, 12) / EcosystemConfig.STEP_SECONDS);
+      PVector center=forestTerrain.landPosition(null);
       disaster = new DisasterSnapshot(DisasterType.WILDFIRE, step, step + duration,
-        random(radius, EcosystemConfig.MAP_WIDTH - radius),
-        random(radius, EcosystemConfig.MAP_HEIGHT - radius), radius);
+        center.x,center.y,radius);
     }
     return disaster;
   }

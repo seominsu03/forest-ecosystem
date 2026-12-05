@@ -2,6 +2,7 @@
 class WorldView3D {
   final PGraphics canvas;
   final WeatherVisuals weather;
+  final WildfireEffects wildfireEffects=new WildfireEffects();
   final RabbitModel3D rabbitModel = new RabbitModel3D();
   final AnimalModels3D animalModels = new AnimalModels3D(rabbitModel);
   int previewIndex;
@@ -12,11 +13,18 @@ class WorldView3D {
   final ArrayList<AnimalHit3D> hits = new ArrayList<AnimalHit3D>();
   boolean rabbitPreview;
   long followId = -1;
+  boolean firstPerson;
+  String beforeFollowArea;
+  float beforeFollowX,beforeFollowZ,beforeFollowDistance,beforeFollowYaw,beforeFollowPitch;
   String area = "map";
   String renderedSpace = "map";
   boolean interpolateMovement;
   long renderStep;
   float lightningFlash;
+  long heartFocus=-1, activeHeart=-1;
+  float heartFaceX,heartFaceY;
+  long heartsStarted;
+
   float savedX, savedZ, savedDistance, savedYaw, savedPitch;
   final ForestInterior forestLayout = new ForestInterior();
   float caveScreenX, caveScreenY, caveScreenZ;
@@ -27,7 +35,7 @@ class WorldView3D {
     canvas.noSmooth();
   }
 
-  void reset() { rabbitPreview = false; followId = -1; area = "map"; camera.reset(); }
+  void reset() { heartFocus=activeHeart=-1; rabbitPreview = false; followId = -1; area = "map"; camera.reset(); }
 
   void toggleAnimalPreview() {
     rabbitPreview = !rabbitPreview;
@@ -39,7 +47,14 @@ class WorldView3D {
     previewStarted = millis();
   }
 
-  void follow(long id) { followId = id; camera.trackingReady = false; }
+  void follow(long id) {
+    if(followId<0) {
+      beforeFollowArea=area;beforeFollowX=camera.centerX;beforeFollowZ=camera.centerZ;
+      beforeFollowDistance=camera.distance;beforeFollowYaw=camera.yaw;beforeFollowPitch=camera.pitch;
+    }
+    followId=id;firstPerson=false;camera.trackingReady=false;camera.thirdReady=false;
+  }
+  void toggleFollowView(){if(followId>=0){firstPerson=!firstPerson;camera.trackingReady=false;}}
 
   void stopFollowing() { followId = -1; camera.trackingReady = false; }
 
@@ -55,6 +70,11 @@ class WorldView3D {
   }
 
   void overview() {
+    if(followId>=0 && beforeFollowArea!=null) {
+      stopFollowing();area=beforeFollowArea;
+      camera.centerX=beforeFollowX;camera.centerZ=beforeFollowZ;camera.distance=beforeFollowDistance;
+      camera.yaw=beforeFollowYaw;camera.pitch=beforeFollowPitch;return;
+    }
     stopFollowing();
     if (!area.equals("map")) {
       camera.centerX = savedX; camera.centerZ = savedZ; camera.distance = savedDistance;
@@ -76,6 +96,7 @@ class WorldView3D {
               List<CavePlacement> positions, long selectedId) {
     renderStep = snapshot.step;
     lightningFlash = 0;
+    heartFocus=-1;
     rabbitModel.update(snapshot, positions);
     if (rabbitPreview) {
       hits.clear();
@@ -105,6 +126,7 @@ class WorldView3D {
       float heading = atan2(-sin(travelAngle), cos(travelAngle));
       canvas.pushMatrix(); canvas.translate(px,0,pz); canvas.rotateY(-heading);
       animalModels.preview(canvas, previewSpecies, seconds);
+      rememberHeartFace(previewSpecies,-1000-previewIndex,true);
       canvas.popMatrix();
       canvas.endDraw();
       return;
@@ -123,7 +145,7 @@ class WorldView3D {
     canvas.beginDraw();
     canvas.background(activeSpace.equals("cave") ? color(33, 34, 29) : weather.sky());
     canvas.hint(ENABLE_DEPTH_TEST);
-    camera.apply(canvas, followed, localPosition, activeSpace);
+    camera.apply(canvas, followed, localPosition, activeSpace, firstPerson);
     if (activeSpace.equals("cave")) {
       canvas.ambientLight(135, 141, 129);
       canvas.directionalLight(205, 203, 177, -.4f, .8f, -.25f);
@@ -150,7 +172,7 @@ class WorldView3D {
         if (plant.active) drawGrass(plant.x, plant.y);
       }
       for (AnimalSnapshot animal : snapshot.animals) {
-        if (caveIds.contains(animal.id) || animal.id == followId) continue;
+        if (caveIds.contains(animal.id) || (firstPerson && animal.id == followId)) continue;
         // 외부 관찰에서는 숲 안 개체를 숨기고 동물 시점에서는 같은 공간을 관찰한다.
         if (followId < 0 && inForest(animal.x, animal.y)) continue;
         drawAnimal(animal, animal.x, animal.y, selectedId == animal.id);
@@ -165,6 +187,7 @@ class WorldView3D {
       caveScreenY = canvas.screenY(forestTerrain.caveX, -4, forestTerrain.cliffBottom + 0.3f);
       caveScreenZ = canvas.screenZ(forestTerrain.caveX, -4, forestTerrain.cliffBottom + 0.3f);
     }
+    wildfireEffects.draw(canvas,snapshot.disaster,snapshot.step,activeSpace,camera);
     drawLightning(snapshot,activeSpace);
     canvas.endDraw();
   }
@@ -206,6 +229,39 @@ class WorldView3D {
     canvas.popMatrix();canvas.popStyle();
   }
 
+  void rememberHeartFace(Species species,long key,boolean preview) {
+    boolean deer=species==Species.ROE_DEER || species==Species.WATER_DEER;
+    float faceX=deer?0.95f:species==Species.HARE?0.55f:species==Species.VOLE?0.3f:0.85f;
+    float height=deer?2.5f:species==Species.HARE?1.2f:species==Species.VOLE?1.1f:0.95f;
+    float px=canvas.screenX(faceX,-height,0),py=canvas.screenY(faceX,-height,0),depth=canvas.screenZ(faceX,-height,0);
+    float screenScale=dist(px,py,canvas.screenX(faceX,-height-0.6f,0),canvas.screenY(faceX,-height-0.6f,0));
+    if(depth>=0 && depth<=1 && px>=0 && px<900 && py>=0 && py<675 && (preview || screenScale>=8)) {
+      heartFocus=key;heartFaceX=px;heartFaceY=py;
+    }
+  }
+  boolean triggerHearts(long target) {
+    if(target==-1 || target!=heartFocus)return false;
+    activeHeart=target;heartsStarted=System.nanoTime();return true;
+  }
+  void drawHearts() {
+    if(activeHeart==-1 || heartFocus!=activeHeart)return;
+    float seconds=(float)((System.nanoTime()-heartsStarted)/1000000000.0);
+    if(seconds>=3){activeHeart=-1;return;}
+    pushStyle();clip(0,65,900,675);noStroke();
+    for(int i=0;i<6;i++){
+      float phase=seconds*1.8f+i*1.1f;
+      float px=heartFaceX+sin(phase)*28,py=heartFaceY+65-15-seconds*13-i*5;
+      fill(244,94+i*7,148+i*5,220*(1-seconds/3));
+      pushMatrix();translate(px,py);scale(0.42f+(i%3)*0.08f);beginShape();
+      for(int k=0;k<=40;k++){
+        float angle=TWO_PI*k/40;
+        vertex(16*pow(sin(angle),3),-(13*cos(angle)-5*cos(2*angle)-2*cos(3*angle)-cos(4*angle)));
+      }
+      endShape(CLOSE);popMatrix();
+    }
+    noClip();popStyle();
+  }
+
   void drawLightningFlash() {
     if(lightningFlash<=0)return;
     pushStyle();noStroke();fill(230,233,255,lightningFlash*35);rect(0,65,900,675);popStyle();
@@ -230,16 +286,26 @@ class WorldView3D {
   }
 
   void drawWildfire(DisasterSnapshot disaster) {
-    if (disaster.type != DisasterType.WILDFIRE) return;
-    canvas.fill(244, 90, 24, 125);
-    canvas.beginShape(TRIANGLE_FAN);
-    canvas.vertex(disaster.centerX, -0.18f, disaster.centerY);
-    for (int i = 0; i <= 40; i++) {
-      float angle = TWO_PI * i / 40;
-      canvas.vertex(disaster.centerX + cos(angle) * disaster.radius, -0.18f,
-        disaster.centerY + sin(angle) * disaster.radius);
+    if(disaster.type!=DisasterType.WILDFIRE)return;
+    canvas.pushStyle();canvas.noLights();canvas.noStroke();canvas.fill(168,79,29,45);
+    // A one-unit mesh follows the same land predicate as damage. Water tiles and
+    // the cliff are omitted even when a circular fire region overlaps them.
+    int minX=max(1,floor(disaster.centerX-disaster.radius));
+    int maxX=min(198,ceil(disaster.centerX+disaster.radius));
+    int minY=max(31,floor(disaster.centerY-disaster.radius));
+    int maxY=min(148,ceil(disaster.centerY+disaster.radius));
+    canvas.beginShape(QUADS);
+    for(int x=minX;x<=maxX;x++)for(int z=minY;z<=maxY;z++) {
+      float cx=x+0.5f,cz=z+0.5f;
+      if(!forestTerrain.isLand(cx,cz) || sq(cx-disaster.centerX)+sq(cz-disaster.centerY)>sq(disaster.radius))continue;
+      canvas.vertex(x,-0.18f,z);canvas.vertex(x+1,-0.18f,z);
+      canvas.vertex(x+1,-0.18f,z+1);canvas.vertex(x,-0.18f,z+1);
     }
-    canvas.endShape();
+    canvas.endShape();canvas.popStyle();
+    // Restore scene lighting for the animals drawn after this overlay.
+    boolean night=renderStep%EcosystemConfig.DAY_STEPS>=EcosystemConfig.DAY_STEPS/2;
+    if(night){canvas.ambientLight(84,96,125);canvas.directionalLight(79,102,139,-.4f,.8f,-.25f);}
+    else weather.lights(canvas);
   }
 
   void drawTerrain(SimulationSnapshot snapshot) {
@@ -346,6 +412,7 @@ class WorldView3D {
     canvas.scale(size);
     if (animal.species == Species.HARE) rabbitModel.draw(canvas, animal);
     else animalModels.draw(canvas, animal);
+    if(selected)rememberHeartFace(animal.species,animal.id,false);
     canvas.popMatrix();
     boolean feeding = animal.lastFedStep >= 0 && renderStep - animal.lastFedStep < 12;
     boolean attacking = animal.lastAttackStep >= 0 && renderStep - animal.lastAttackStep < 8;
@@ -388,7 +455,7 @@ class WorldView3D {
     block(22, 60, 12, 44, 2, color(87, 91, 81));
     block(78, 60, 12, 44, 2, color(87, 91, 81));
     for (CavePlacement item : positions) {
-      if (item.id == followId) continue;
+      if (firstPerson && item.id == followId) continue;
       for (AnimalSnapshot animal : snapshot.animals) {
         if (animal.id == item.id) {
           drawAnimal(animal, item.x, item.y, item.id == selectedId);
@@ -413,7 +480,7 @@ class WorldView3D {
       }
     }
     for (AnimalSnapshot animal : snapshot.animals) {
-      if (!inForest(animal.x, animal.y) || caveIds.contains(animal.id) || animal.id == followId) continue;
+      if (!inForest(animal.x, animal.y) || caveIds.contains(animal.id) || (firstPerson && animal.id == followId)) continue;
       PVector local = forestPosition(animal);
       drawAnimal(animal, local.x, local.y, animal.id == selectedId);
       rememberHit(animal, local.x, local.y);

@@ -17,9 +17,13 @@ class HandWeatherController {
   long measureStart = -1, frameAt, openedAt, lastInference;
   boolean windowOpen;
   ViewDataSource source;
-  long measurementRun, measurementGeneration, lastOpenAt;
-  int openSamples, fistSamples;
-  boolean palmSeen, lightningCandidate, lightningAllowed;
+  long measurementRun, measurementGeneration;
+  WorldView3D world;
+  long heartTarget=-1;
+  int heartVotes;
+  boolean heartNow;
+  String heartLabel="손하트 미검출";
+  final ArrayList<PVector[]> detectedHands=new ArrayList<PVector[]>();
 
   void connect(ViewDataSource source,SimulationSnapshot snapshot) {
     this.source=source;
@@ -75,11 +79,10 @@ class HandWeatherController {
   void beginMeasurement() {
     if(!ready())return;
     upVotes=downVotes=ignored=0; measureStart=System.nanoTime();
-    openSamples=fistSamples=0;palmSeen=lightningCandidate=false;
+    heartVotes=0;heartTarget=world==null?-1:world.heartFocus;
     SimulationSnapshot snapshot=source==null?null:source.snapshot();
     measurementRun=snapshot==null?-1:snapshot.runId;
     measurementGeneration=source instanceof SimulationNoticeDataSource?((SimulationNoticeDataSource)source).noticeGeneration():0;
-    lightningAllowed=snapshot!=null && snapshot.state==SimulationState.RUNNING && snapshot.weather==WeatherType.RAIN;
     result="측정 중 · 결과가 나오기 전에는 날씨를 유지합니다";
   }
   void cancelMeasurement() { if(measuring()){measureStart=-1;result="측정 취소 · 기존 날씨 유지";} }
@@ -94,11 +97,12 @@ class HandWeatherController {
         webcam.read(); preview=webcam.get(); frameAt=now;
         if(now-lastInference>=180000000L) {
           lastInference=now; joints=detect(preview); gesture=classify(joints);
-          message=joints==null?"손을 찾지 못했습니다":gesture==1?"엄지 위 · 긍정":gesture==-1?"엄지 아래 · 부정":"다른 손모양 · 반영 안 함";
+          heartNow=detectHeart();
+          message=heartNow?heartLabel:joints==null?"손을 찾지 못했습니다":gesture==1?"엄지 위 · 긍정":gesture==-1?"엄지 아래 · 부정":"다른 손모양 · 반영 안 함";
           // Count fresh frames only, and never accept an inference after the deadline.
           if(measuring() && System.nanoTime()-measureStart<5000000000L) {
-            observeLightning(joints);
-            if(gesture==1)upVotes++;else if(gesture==-1)downVotes++;else ignored++;
+            if(heartNow)heartVotes++;
+            else if(gesture==1)upVotes++;else if(gesture==-1)downVotes++;else ignored++;
           }
         }
       }
@@ -113,12 +117,9 @@ class HandWeatherController {
   void finishMeasurement() {
     measureStart=-1;
     int valid=upVotes+downVotes;
-    if(lightningCandidate) {
-      SimulationSnapshot snapshot=source==null?null:source.snapshot();
-      if(snapshot!=null && snapshot.runId==measurementRun && snapshot.state==SimulationState.RUNNING && snapshot.weather==WeatherType.RAIN) {
-        source.submit(new SimulationRequest(CommandType.STRIKE_LIGHTNING));
-        result="낙뢰 요청 · 날씨 변경 없음";
-      } else result="낙뢰 반영 안 함 · 진행 중인 비 날씨가 아닙니다";
+    if(heartVotes>=3) {
+      boolean shown=world!=null && heartTarget!=-1 && world.triggerHearts(heartTarget);
+      result=shown?"손하트 확인 · 동물 얼굴에 하트 표시":"손하트 확인 · T 확대 보기 또는 선택한 동물을 확대해 주세요";
       return;
     }
     if(valid<5)result="반영 안 함 · 유효한 손모양 부족";
@@ -129,7 +130,7 @@ class HandWeatherController {
 
   void fail(String text) { cancelMeasurement();message=text;result="오류 · 기존 날씨 유지";stopCapture();println(text); }
   void stopCapture() {
-    measureStart=-1; joints=null; preview=null; gesture=0;
+    measureStart=-1; joints=null; preview=null; gesture=0;detectedHands.clear();heartNow=false;
     Capture old=webcam;webcam=null;
     if(old!=null){try{old.stop();}catch(Exception e){println(e);}try{old.dispose();}catch(Exception e){println(e);}}
   }
@@ -151,9 +152,33 @@ PVector[] detect(PImage frame) throws OrtException {
     for(Map.Entry<String,OnnxValue> entry:out){OnnxTensor value=(OnnxTensor)entry.getValue();FloatBuffer b=value.getFloatBuffer();float[] a=new float[b.remaining()];b.get(a);if(a.length==2016*18)boxes=a;else if(a.length==2016)scores=a;}
   }
   if(boxes==null||scores==null)throw new IllegalStateException("손바닥 모델 출력 형식 불일치");
-  int best=-1;float highest=0.55;
-  for(int i=0;i<scores.length;i++){float s=1/(1+exp(-scores[i]));if(s>highest){highest=s;best=i;}}
-  if(best<0)return null;
+  detectedHands.clear();
+  final float[] rankedScores=scores;
+  ArrayList<Integer> ranked=new ArrayList<Integer>();
+  for(int i=0;i<scores.length;i++)if(1/(1+exp(-scores[i]))>0.55)ranked.add(i);
+  Collections.sort(ranked,new java.util.Comparator<Integer>(){
+    public int compare(Integer a,Integer b){return Float.compare(rankedScores[b],rankedScores[a]);}
+  });
+  ArrayList<float[]> accepted=new ArrayList<float[]>();
+  int attempts=0;
+  for(int index:ranked){
+    float[] bounds=palmBounds(boxes,index,scale,padX,padY);
+    boolean duplicate=false;
+    for(float[] other:accepted)if(overlap(bounds,other)>0.3f){duplicate=true;break;}
+    if(duplicate)continue;
+    accepted.add(bounds);
+    PVector[] hand=decodeHand(frame,boxes,index,scale,padX,padY);
+    if(hand!=null) {
+      boolean same=false;
+      for(PVector[] existing:detectedHands)if(PVector.dist(existing[0],hand[0])<max(PVector.dist(existing[0],existing[9]),PVector.dist(hand[0],hand[9]))*0.6f)same=true;
+      if(!same)detectedHands.add(hand);
+    }
+    if(detectedHands.size()>=2 || ++attempts>=4)break;
+  }
+  return detectedHands.isEmpty()?null:detectedHands.get(0);
+}
+
+PVector[] decodeHand(PImage frame,float[] boxes,int best,float scale,float padX,float padY) throws OrtException {
   int grid=best<1152?24:12, repeat=best<1152?2:6, cell=(best<1152?best:best-1152)/repeat;
   float ax=(cell%grid+0.5)/grid*192,ay=(cell/grid+0.5)/grid*192;
   PVector[] palm=new PVector[7];
@@ -207,27 +232,45 @@ int classify(PVector[] p){
 }
 
 
-  void observeLightning(PVector[] p) {
-    if(!lightningAllowed || lightningCandidate)return;
-    int pose=lightningPose(p);
-    long now=System.nanoTime();
-    if(pose==1){openSamples++;fistSamples=0;lastOpenAt=now;if(openSamples>=2)palmSeen=true;}
-    else if(pose==2 && palmSeen && now-lastOpenAt<=2000000000L){fistSamples++;if(fistSamples>=2){lightningCandidate=true;gestureReason="낙뢰 동작 확인 · 5초 종료 후 적용";}}
-    else {openSamples=0;fistSamples=0;if(p==null || now-lastOpenAt>2000000000L)palmSeen=false;}
+  float[] palmBounds(float[] boxes,int index,float scale,float padX,float padY) {
+    int grid=index<1152?24:12,repeat=index<1152?2:6,cell=(index<1152?index:index-1152)/repeat;
+    float cx=(boxes[index*18]+(cell%grid+0.5f)/grid*192-padX)*scale;
+    float cy=(boxes[index*18+1]+(cell/grid+0.5f)/grid*192-padY)*scale;
+    float w=abs(boxes[index*18+2]*scale),h=abs(boxes[index*18+3]*scale);
+    return new float[]{cx-w/2,cy-h/2,cx+w/2,cy+h/2};
   }
-  int lightningPose(PVector[] p) {
-    if(p==null || PVector.dist(p[0],p[9])<12)return 0;
-    int extended=0,folded=0;
-    for(int base=5;base<=17;base+=4){
-      float angle=angleAt(p[base],p[base+1],p[base+3]);
-      float reach=PVector.dist(p[base+3],p[0])/max(1,PVector.dist(p[base+1],p[0]));
-      if(angle>155 && reach>1.12)extended++;
-      if(angle<150 || reach<1.02)folded++;
+  float overlap(float[] a,float[] b) {
+    float area=max(0,min(a[2],b[2])-max(a[0],b[0]))*max(0,min(a[3],b[3])-max(a[1],b[1]));
+    return area/max(1,(a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-area);
+  }
+  boolean detectHeart() {
+    if(detectedHands.size()==2 && twoHandHeart(detectedHands.get(0),detectedHands.get(1))) {
+      heartLabel="양손 하트 확인";return true;
     }
-    if(extended==4)return 1;
-    float palm=PVector.dist(p[0],p[9]);
-    boolean thumbFolded=angleAt(p[2],p[3],p[4])<135 || PVector.dist(p[2],p[4])<palm*0.45
-      || PVector.dist(p[4],p[9])<palm*0.65;
-    return folded==4 && thumbFolded?2:0;
+    for(PVector[] hand:detectedHands)if(fingerHeart(hand)){heartLabel="손가락 하트 확인";return true;}
+    heartLabel="손하트 미검출";return false;
+  }
+  boolean fingerHeart(PVector[] p) {
+    float palm=PVector.dist(p[0],p[9]);if(palm<12)return false;
+    if(PVector.dist(p[4],p[8])>palm*0.35f || PVector.dist(p[8],p[0])<palm*0.6f)return false;
+    if(angleAt(p[5],p[6],p[8])>165)return false;
+    for(int base=9;base<=17;base+=4){
+      float reach=PVector.dist(p[base+3],p[0])/max(1,PVector.dist(p[base+1],p[0]));
+      if(angleAt(p[base],p[base+1],p[base+3])>150 && reach>1.08f)return false;
+    }
+    return PVector.dist(p[2],p[4])>palm*0.25f;
+  }
+  boolean twoHandHeart(PVector[] a,PVector[] b) {
+    float size=(PVector.dist(a[0],a[9])+PVector.dist(b[0],b[9]))/2;
+    if(size<12 || PVector.dist(a[0],b[0])<size*0.8f)return false;
+    if(PVector.dist(a[8],b[8])>size*0.65f || PVector.dist(a[4],b[4])>size*0.65f)return false;
+    PVector top=PVector.add(a[8],b[8]).mult(0.5f),bottom=PVector.add(a[4],b[4]).mult(0.5f);
+    if(bottom.y-top.y<size*0.3f || PVector.dist(top,bottom)>size*2)return false;
+    return abs(a[5].x-b[5].x)>size*0.65f && abs(top.x-bottom.x)<size*0.8f;
+  }
+  String heartDiagnostics() {
+    return "검출 손: "+detectedHands.size()+"개 / 최대 2개\n"+heartLabel
+      +"\n측정 중 하트 확인: "+heartVotes+"/3회"
+      +"\nT 확대 보기 또는 선택 동물 확대\n측정 시작 당시 동물에 적용";
   }
 }
