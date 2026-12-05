@@ -3,6 +3,9 @@ class SimulationView {
   final Camera2D camera = new Camera2D(0, 65, 900, 675, 200, 150);
   final MapScene scene;
   final WorldView3D world3D;
+  final WeatherVisuals weather = new WeatherVisuals();
+  final WeatherPanel weatherPanel;
+  final HandWeatherController handWeather;
   boolean pressedFollow;
   boolean pressedBack;
   boolean orbiting;
@@ -34,9 +37,17 @@ class SimulationView {
   float lastDragX;
   float lastDragY;
 
-  SimulationView(MapScene scene) {
+  SimulationView(PApplet parent, MapScene scene) {
     this.scene = scene;
-    world3D = new WorldView3D(scene);
+    world3D = new WorldView3D(scene, weather);
+    handWeather = new HandWeatherController(parent);
+    weatherPanel = new WeatherPanel(weather, handWeather);
+  }
+
+  void toggleVideo() {
+    if (handWeather.windowOpen) weatherPanel.handPanel.close();
+    else weatherPanel.handPanel.openWindow();
+    controls.videoEnabled = handWeather.windowOpen;
   }
 
   void setSourceLabel(String label) {
@@ -95,6 +106,10 @@ class SimulationView {
       camera.setMapSize(snapshot.mapWidth, snapshot.mapHeight);
     }
     AnimalSnapshot selected = selectedAnimal();
+    weather.update(snapshot);
+    weatherPanel.handPanel.updateWindow();
+    controls.videoEnabled = handWeather.windowOpen;
+    synchronized(handWeather) { handWeather.update(); }
     world3D.render(snapshot, caveIds, cave.placements, selectedId);
     background(232, 237, 228);
     // 3D는 별도 버퍼에 그리고 정보·버튼은 깊이 판정 없이 화면에 올린다.
@@ -103,6 +118,7 @@ class SimulationView {
     imageMode(CORNER);
     noTint();
     image(world3D.canvas, 0, 65);
+    if (!world3D.rabbitPreview && !world3D.renderedSpace.equals("cave")) weather.overlay(65, 900, 675);
     if (world3D.rabbitPreview) {
       noStroke(); fill(33, 59, 43, 225); rect(286, 78, 476, 76, 5);
       fill(250, 247, 231); textSize(14); textAlign(LEFT, TOP);
@@ -120,6 +136,7 @@ class SimulationView {
     }
     cave.drawInterior(snapshot, caveIds, animalSprites, selectedId);
     forestInterior.draw(snapshot, caveIds, scene, animalSprites, selectedId);
+    weatherPanel.draw();
     popStyle();
   }
 
@@ -171,6 +188,7 @@ class SimulationView {
       : "왼쪽 이동 · 오른쪽 회전 · 휠 확대 · T 동물 미리보기", 20, 43);
     controls.drawToolbar();
     dashboard.drawSmallPyramid(snapshot);
+    weatherPanel.drawLauncher();
   }
 
   void drawPanel(AnimalSnapshot selected) {
@@ -288,7 +306,7 @@ class SimulationView {
   }
 
   void beginOrbit(float x, float y) {
-    if (overMapLabel(x, y) || !camera.contains(x, y) || cave.open || forestInterior.open || world3D.followId >= 0) return;
+    if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y) || !camera.contains(x, y) || cave.open || forestInterior.open || world3D.followId >= 0) return;
     orbiting = true;
     pressed = false;
     lastDragX = x;
@@ -301,6 +319,12 @@ class SimulationView {
   }
 
   void press(float x, float y) {
+    if (weatherPanel.press(x, y)) {
+      pressed = false; dragged = false; orbiting = false;
+      pressedFollow = false; pressedBack = false;
+      pressedTab = -1; cavePressed = false; controls.pressedButton = -1;
+      return;
+    }
     if (backButtonAt(x, y)) {
       pressedBack = true;
       pressX = x; pressY = y;
@@ -349,6 +373,7 @@ class SimulationView {
   }
 
   void release(float x, float y) {
+    if (weatherPanel.release(x, y)) return;
     if (pressedBack) {
       pressedBack = false;
       if (backButtonAt(x, y) && dist(x, y, pressX, pressY) < 5) world3D.overview();
@@ -422,6 +447,14 @@ class SimulationView {
   }
 
   void closeInterior() {
+    if (weatherPanel.isOpen()) {
+      weatherPanel.close(); pressed = false; orbiting = false;
+      return;
+    }
+    if (controls.videoEnabled) {
+      toggleVideo();
+      return;
+    }
     if (world3D.rabbitPreview) { world3D.rabbitPreview = false; return; }
     if (world3D.followId >= 0 || !world3D.area.equals("map")) world3D.overview();
     if (forestInterior.open) forestInterior.open = false;
@@ -437,7 +470,7 @@ class SimulationView {
   }
 
   void wheel(float x, float y, float count) {
-    if (overMapLabel(x, y)) return;
+    if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y)) return;
     if (!cave.open && !forestInterior.open && world3D.followId < 0 && camera.contains(x, y)) world3D.camera.zoom(count);
   }
 }

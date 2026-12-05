@@ -195,7 +195,7 @@ class SimulationControls {
   void activate(int id) {
     if (!enabled(id)) return;
     if (id == VIDEO_BUTTON) {
-      videoEnabled = !videoEnabled;
+      simulationView.toggleVideo();
       lastRequest = videoEnabled ? "영상 입력 허용" : "영상 입력 중지";
       return;
     }

@@ -59,7 +59,7 @@ class Simulation {
         speedMultiplier = speed;
         break;
       case SET_WEATHER:
-        if (state != SimulationState.RUNNING) return false;
+        if (state == SimulationState.FINISHED) return false;
         if (weather != request.weather) {
           weather = request.weather;
           weatherEndStep = step + WEATHER_STEPS;

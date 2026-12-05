@@ -15,7 +15,7 @@ void setup() {
   textFont(createFont("Malgun Gothic", 16));
   frameRate(60);
   MapScene scene = new MapScene();
-  simulationView = new SimulationView(scene);
+  simulationView = new SimulationView(this, scene);
   simulationDataSource = new SimulationDataSource();
   arduinoControls = new ArduinoControls();
   connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
@@ -36,11 +36,13 @@ void draw() {
 }
 
 // 손 인식 결과는 draw()에서 새 입력이 확정될 때 한 번 전달한다.
-void submitFromVideo(SimulationRequest request) {
-  if (simulationView.controls.videoEnabled
-      && (request.type == CommandType.SET_WEATHER || request.type == CommandType.STRIKE_LIGHTNING)) {
-    viewDataSource.submit(request);
-  }
+boolean submitFromVideo(SimulationRequest request) {
+  if (!simulationView.controls.videoEnabled) return false;
+  SimulationState state = viewDataSource.snapshot().state;
+  boolean accepted = request.type == CommandType.SET_WEATHER && state != SimulationState.FINISHED
+    || request.type == CommandType.STRIKE_LIGHTNING && state == SimulationState.RUNNING;
+  if (accepted) viewDataSource.submit(request);
+  return accepted;
 }
 
 void mousePressed() {
