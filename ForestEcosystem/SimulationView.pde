@@ -21,6 +21,7 @@ class SimulationView {
     color(173, 110, 61), color(98, 122, 160), color(239, 187, 49)
   };
   final PopulationHistory history = new PopulationHistory();
+  final EventTimeline timeline = new EventTimeline(speciesNames);
   final PopulationDashboard dashboard = new PopulationDashboard(speciesNames, speciesColors);
   final SimulationControls controls = new SimulationControls();
   ViewDataSource currentSource;
@@ -61,6 +62,9 @@ class SimulationView {
   void render(SimulationSnapshot snapshot, ViewDataSource source) {
     latest = Objects.requireNonNull(snapshot, "snapshot");
     currentSource = source;
+    weather.source = source;
+    handWeather.connect(source,snapshot);
+    timeline.update(snapshot,source);
     caveIds = source instanceof CaveDataSource
       ? ((CaveDataSource)source).caveAnimalIds() : Collections.<Long>emptyList();
     cave.placements = source instanceof CaveDataSource
@@ -115,6 +119,7 @@ class SimulationView {
     noTint();
     image(world3D.canvas, 0, 65);
     if (!world3D.rabbitPreview && !world3D.renderedSpace.equals("cave")) weather.overlay(65, 900, 675);
+    world3D.drawLightningFlash();
     if (world3D.rabbitPreview) {
       noStroke(); fill(33, 59, 43, 225); rect(18, 78, 760, 76, 5);
       fill(250, 247, 231); textSize(14); textAlign(LEFT, TOP);
@@ -124,6 +129,7 @@ class SimulationView {
       text(world3D.animalModels.modelStatus(Species.values()[world3D.previewIndex]), 30, 131);
     }
     drawHeader(snapshot);
+    timeline.drawToast(snapshot.step);
     drawPanel(selected);
     if (!world3D.area.equals("map") || world3D.followId >= 0) {
       noStroke(); fill(238, 242, 225); rect(768, 78, 116, 31, 4);
@@ -202,6 +208,7 @@ class SimulationView {
       dashboard.drawPyramid(latest);
       return;
     }
+    if (selectedTab == 4) { timeline.draw(); return; }
     if (selectedTab == 3) {
       controls.drawSettings();
       fill(80, 96, 75);
@@ -224,8 +231,8 @@ class SimulationView {
       statBar("배고픔", hunger, selected.maxEnergy, 310, color(205, 113, 65));
       statBar("지구력", selected.stamina, selected.maxStamina, 355, color(65, 135, 114));
       fill(38, 64, 46);
-      text("나이 / 수명  " + nf((float)(selected.ageSeconds / 30), 1, 1)
-          + " / " + nf((float)(selected.lifespanSeconds / 30), 1, 1) + "일", 920, 407);
+      text("나이 / 수명  " + nf((float)(selected.ageSeconds / EcosystemConfig.DAY_SECONDS), 1, 1)
+          + " / " + nf((float)(selected.lifespanSeconds / EcosystemConfig.DAY_SECONDS), 1, 1) + "일", 920, 407);
       text("기본 / 질주 속도  " + selected.baseSpeed + " / " + selected.sprintSpeed, 920, 435);
       text("감지 거리  " + selected.visionRange, 920, 463);
       text("시야각  " + round(degrees(selected.visionAngleRadians)) + "°", 920, 491);
@@ -479,6 +486,7 @@ class SimulationView {
   }
 
   void wheel(float x, float y, float count) {
+    if (selectedTab == 4 && x >= 900 && y >= 112) { timeline.wheel(count); return; }
     if (weatherPanel.isOpen() || weatherPanel.contains(x, y) || overMapLabel(x, y)) return;
     if (!cave.open && !forestInterior.open && world3D.followId < 0 && camera.contains(x, y)) world3D.camera.zoom(count);
   }

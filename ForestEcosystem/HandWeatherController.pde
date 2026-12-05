@@ -16,6 +16,16 @@ class HandWeatherController {
   int cameraIndex, gesture, upVotes, downVotes, ignored;
   long measureStart = -1, frameAt, openedAt, lastInference;
   boolean windowOpen;
+  ViewDataSource source;
+  long measurementRun, measurementGeneration, lastOpenAt;
+  int openSamples, fistSamples;
+  boolean palmSeen, lightningCandidate, lightningAllowed;
+
+  void connect(ViewDataSource source,SimulationSnapshot snapshot) {
+    this.source=source;
+    long generation=source instanceof SimulationNoticeDataSource?((SimulationNoticeDataSource)source).noticeGeneration():0;
+    if(measuring() && (measurementRun!=snapshot.runId || measurementGeneration!=generation))cancelMeasurement();
+  }
   String message="카메라를 열어 주세요", result="아직 측정하지 않았습니다", gestureReason="";
   final int[][] BONES={{0,1,2,3,4},{0,5,6,7,8},{5,9,10,11,12},{9,13,14,15,16},{13,17,18,19,20},{0,17}};
 
@@ -65,6 +75,11 @@ class HandWeatherController {
   void beginMeasurement() {
     if(!ready())return;
     upVotes=downVotes=ignored=0; measureStart=System.nanoTime();
+    openSamples=fistSamples=0;palmSeen=lightningCandidate=false;
+    SimulationSnapshot snapshot=source==null?null:source.snapshot();
+    measurementRun=snapshot==null?-1:snapshot.runId;
+    measurementGeneration=source instanceof SimulationNoticeDataSource?((SimulationNoticeDataSource)source).noticeGeneration():0;
+    lightningAllowed=snapshot!=null && snapshot.state==SimulationState.RUNNING && snapshot.weather==WeatherType.RAIN;
     result="측정 중 · 결과가 나오기 전에는 날씨를 유지합니다";
   }
   void cancelMeasurement() { if(measuring()){measureStart=-1;result="측정 취소 · 기존 날씨 유지";} }
@@ -82,6 +97,7 @@ class HandWeatherController {
           message=joints==null?"손을 찾지 못했습니다":gesture==1?"엄지 위 · 긍정":gesture==-1?"엄지 아래 · 부정":"다른 손모양 · 반영 안 함";
           // Count fresh frames only, and never accept an inference after the deadline.
           if(measuring() && System.nanoTime()-measureStart<5000000000L) {
+            observeLightning(joints);
             if(gesture==1)upVotes++;else if(gesture==-1)downVotes++;else ignored++;
           }
         }
@@ -97,6 +113,14 @@ class HandWeatherController {
   void finishMeasurement() {
     measureStart=-1;
     int valid=upVotes+downVotes;
+    if(lightningCandidate) {
+      SimulationSnapshot snapshot=source==null?null:source.snapshot();
+      if(snapshot!=null && snapshot.runId==measurementRun && snapshot.state==SimulationState.RUNNING && snapshot.weather==WeatherType.RAIN) {
+        source.submit(new SimulationRequest(CommandType.STRIKE_LIGHTNING));
+        result="낙뢰 요청 · 날씨 변경 없음";
+      } else result="낙뢰 반영 안 함 · 진행 중인 비 날씨가 아닙니다";
+      return;
+    }
     if(valid<5)result="반영 안 함 · 유효한 손모양 부족";
     else if(upVotes/(float)valid>=0.6){weather.setRain(false);result="긍정 · 맑음 적용";}
     else if(downVotes/(float)valid>=0.6){weather.setRain(true);result="부정 · 비 적용";}
@@ -182,4 +206,28 @@ int classify(PVector[] p){
   return dy<0?1:-1;
 }
 
+
+  void observeLightning(PVector[] p) {
+    if(!lightningAllowed || lightningCandidate)return;
+    int pose=lightningPose(p);
+    long now=System.nanoTime();
+    if(pose==1){openSamples++;fistSamples=0;lastOpenAt=now;if(openSamples>=2)palmSeen=true;}
+    else if(pose==2 && palmSeen && now-lastOpenAt<=2000000000L){fistSamples++;if(fistSamples>=2){lightningCandidate=true;gestureReason="낙뢰 동작 확인 · 5초 종료 후 적용";}}
+    else {openSamples=0;fistSamples=0;if(p==null || now-lastOpenAt>2000000000L)palmSeen=false;}
+  }
+  int lightningPose(PVector[] p) {
+    if(p==null || PVector.dist(p[0],p[9])<12)return 0;
+    int extended=0,folded=0;
+    for(int base=5;base<=17;base+=4){
+      float angle=angleAt(p[base],p[base+1],p[base+3]);
+      float reach=PVector.dist(p[base+3],p[0])/max(1,PVector.dist(p[base+1],p[0]));
+      if(angle>155 && reach>1.12)extended++;
+      if(angle<150 || reach<1.02)folded++;
+    }
+    if(extended==4)return 1;
+    float palm=PVector.dist(p[0],p[9]);
+    boolean thumbFolded=angleAt(p[2],p[3],p[4])<135 || PVector.dist(p[2],p[4])<palm*0.45
+      || PVector.dist(p[4],p[9])<palm*0.65;
+    return folded==4 && thumbFolded?2:0;
+  }
 }

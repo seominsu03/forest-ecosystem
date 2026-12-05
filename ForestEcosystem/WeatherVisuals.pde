@@ -5,8 +5,16 @@ class WeatherVisuals {
   long updatedAt = System.nanoTime();
   float time, transitionElapsed, clockMultiplier = 1;
   boolean raining, inTransition;
+  ViewDataSource source;
 
   void setRain(boolean value) {
+    if (source != null) {
+      source.submit(new SimulationRequest(value ? WeatherType.RAIN : WeatherType.CLEAR));
+      applyTarget(source.snapshot().weather == WeatherType.RAIN);
+    }
+  }
+
+  void applyTarget(boolean value) {
     if (raining == value) return;
     advance(); // Retarget from the currently visible amount.
     transitionFrom = rainAmount; transitionTarget = value ? 1 : 0;
@@ -15,6 +23,7 @@ class WeatherVisuals {
 
   void update(SimulationSnapshot snapshot) {
     advance();
+    applyTarget(snapshot.weather == WeatherType.RAIN);
     // READY permits weather preview before Start. Pause / end freeze visual weather.
     clockMultiplier = snapshot.state == SimulationState.READY ? 1
       : snapshot.state == SimulationState.RUNNING ? (float)snapshot.speedMultiplier : 0;

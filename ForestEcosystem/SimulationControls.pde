@@ -100,8 +100,16 @@ class SimulationControls {
     fill(247, 247, 231);
     textSize(13);
     textAlign(RIGHT, TOP);
-    text(stateName() + " · " + snapshot.speedMultiplier + "배 · "
-      + nf((float)(snapshot.step / 600.0), 1, 2) + "일", 1182, 12);
+    int phaseStep = (int) (snapshot.step % EcosystemConfig.DAY_STEPS);
+    boolean night = phaseStep >= EcosystemConfig.DAY_STEPS / 2;
+    int cycleSeconds = (int) EcosystemConfig.DAY_SECONDS;
+    int remaining = (night ? cycleSeconds : cycleSeconds / 2) - (int) (phaseStep * EcosystemConfig.STEP_SECONDS);
+    long day = snapshot.step / EcosystemConfig.DAY_STEPS + 1;
+    String phase = (night ? "밤 " : "낮 ") + nf(remaining / 60, 2) + ":" + nf(remaining % 60, 2);
+    String disaster = snapshot.disaster.type == DisasterType.DROUGHT ? " · 가뭄"
+      : snapshot.disaster.type == DisasterType.WILDFIRE ? " · 산불" : "";
+    String clock = snapshot.state == SimulationState.READY ? "" : " · " + day + "일차 · " + phase + disaster;
+    text(stateName() + clock, 1182, 12);
     textSize(11);
     text(lastRequest, 1182, 43);
     textAlign(LEFT, TOP);

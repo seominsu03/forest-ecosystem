@@ -24,7 +24,8 @@ class ExampleDataSource implements PopulationDataSource {
           animals.size() + 1L, species, i < count / 2 ? Sex.MALE : Sex.FEMALE,
           AnimalState.WANDER, position.x, position.y, sample.nextFloat() * TWO_PI,
           health[index], health[index], 70, 100, 100, 100,
-          90, 450, walking[index], sprinting[index], range[index], radians(angle[index])
+          3 * EcosystemConfig.DAY_SECONDS, 15 * EcosystemConfig.DAY_SECONDS,
+          walking[index], sprinting[index], range[index], radians(angle[index]), -1, -1
         ));
       }
     }

@@ -11,3 +11,9 @@ interface PopulationDataSource extends ViewDataSource {
   // 최초 요청 커서는 -1이다. 0부터 시작하는 사건도 포함해 반환한다.
   List<PopulationEvent> populationEventsAfter(long eventId);
 }
+
+// Persistent weather/strike records: UI polling must not lose a brief strike.
+interface SimulationNoticeDataSource extends ViewDataSource {
+  List<SimulationNotice> simulationNoticesAfter(long noticeId);
+  long noticeGeneration();
+}

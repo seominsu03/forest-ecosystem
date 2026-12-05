@@ -76,10 +76,10 @@ class HandWeatherPanel {
       }
     }
     g.fill(37,66,46);g.textAlign(LEFT,TOP);g.textSize(13);
-    g.text("엄지 위: 맑음\n엄지 아래: 비\n그 외: 현재 날씨 유지",x+476,y+62,220,80);
+    g.text("엄지 위: 맑음\n엄지 아래: 비\n비: 펼친 손 → 주먹 = 낙뢰\n그 외: 현재 날씨 유지",x+476,y+62,220,90);
     g.textSize(12);g.text("손목까지 한 손을 보여 주세요.\n측정은 실제 시간 5초입니다.",x+476,y+152,220,55);
     g.text("위 "+control.upVotes+" / 아래 "+control.downVotes+"\n무시 "+control.ignored,x+476,y+219);
-    g.text(control.gestureReason,x+476,y+273,220,100);
+    g.text(control.lightningCandidate?"낙뢰 동작 확인\n5초 종료 후 1회 적용":control.gestureReason,x+476,y+273,220,100);
     g.textSize(10);String camera=control.cameras.length>0?control.cameras[control.cameraIndex]:"카메라 없음";
     g.text("카메라 "+(control.cameraIndex+1)+": "+camera,x+18,y+393,w-36,22);
     g.fill(217,226,208);g.rect(x+18,y+422,w-36,8,3);g.fill(72,143,98);g.rect(x+18,y+422,(w-36)*control.progress(),8,3);

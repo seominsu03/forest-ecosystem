@@ -15,7 +15,7 @@ void setup() {
   MapScene scene = new MapScene();
   simulationView = new SimulationView(this, scene);
   simulationDataSource = new SimulationDataSource();
-  connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 이동과 풀 섭취");
+  connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
 }
 
 // A가 ViewDataSource를 구현한 어댑터를 전달하면 같은 표시 경로를 사용한다.
