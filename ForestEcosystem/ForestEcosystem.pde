@@ -1,10 +1,12 @@
 // 담당 B. 실제 데이터 연결 시 A와 프로그램 진입점의 호출 순서를 맞춘다.
 import processing.event.MouseEvent;
+import processing.serial.Serial;
 
 final ForestTerrain forestTerrain = new ForestTerrain();
 ViewDataSource viewDataSource;
 SimulationView simulationView;
 SimulationDataSource simulationDataSource;
+ArduinoControls arduinoControls;
 
 void setup() {
   size(1200, 740, P3D);
@@ -15,6 +17,7 @@ void setup() {
   MapScene scene = new MapScene();
   simulationView = new SimulationView(scene);
   simulationDataSource = new SimulationDataSource();
+  arduinoControls = new ArduinoControls();
   connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
 }
 
@@ -26,7 +29,18 @@ void connectViewDataSource(ViewDataSource source, String label) {
 
 void draw() {
   if (viewDataSource == simulationDataSource) simulationDataSource.advanceToNow();
-  simulationView.render(viewDataSource.snapshot(), viewDataSource);
+  simulationView.controls.connect(viewDataSource.snapshot(), viewDataSource);
+  arduinoControls.poll(simulationView.controls);
+  SimulationSnapshot snapshot = viewDataSource.snapshot();
+  simulationView.render(snapshot, viewDataSource);
+}
+
+// 손 인식 결과는 draw()에서 새 입력이 확정될 때 한 번 전달한다.
+void submitFromVideo(SimulationRequest request) {
+  if (simulationView.controls.videoEnabled
+      && (request.type == CommandType.SET_WEATHER || request.type == CommandType.STRIKE_LIGHTNING)) {
+    viewDataSource.submit(request);
+  }
 }
 
 void mousePressed() {
@@ -47,6 +61,10 @@ void mouseWheel(MouseEvent event) {
 }
 
 void keyPressed() {
+  if (key == CODED && keyCode == java.awt.event.KeyEvent.VK_F8) {
+    arduinoControls.nextPort(simulationView.controls);
+    return;
+  }
   if (key == ESC) {
     // Processing의 기본 Esc 종료 동작을 취소한다.
     key = 0;

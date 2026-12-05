@@ -1,5 +1,9 @@
 // 담당 B. 설정은 다음 START의 입력이며, 진행 상태는 A의 스냅샷만 따른다.
 class SimulationControls {
+  private static final int VIDEO_BUTTON = 12;
+  private final int[] toolbarButtons = {0, 1, 2, 3, 4, 5, VIDEO_BUTTON};
+  int joystickSelection = -1;
+  boolean videoEnabled;
   int leopardCats = 4;
   int martens = 4;
   int reproductionQuarters = 4;
@@ -24,6 +28,7 @@ class SimulationControls {
 
   boolean enabled(int id) {
     if (snapshot == null || source == null) return false;
+    if (id == VIDEO_BUTTON) return true;
     if (id == 0) return snapshot.state == SimulationState.READY;
     if (id == 1) return snapshot.state == SimulationState.RUNNING
       || snapshot.state == SimulationState.PAUSED;
@@ -41,6 +46,7 @@ class SimulationControls {
   }
 
   float buttonX(int id) {
+    if (id == VIDEO_BUTTON) return 756;
     if (id == 0) return 260;
     if (id == 1) return 340;
     if (id == 2) return 442;
@@ -49,10 +55,11 @@ class SimulationControls {
   }
 
   float buttonY(int id) {
-    return id <= 5 ? 10 : 220 + ((id - 6) / 2) * 100;
+    return id <= 5 || id == VIDEO_BUTTON ? 10 : 220 + ((id - 6) / 2) * 100;
   }
 
   float buttonWidth(int id) {
+    if (id == VIDEO_BUTTON) return 113;
     if (id == 0) return 72;
     if (id == 1 || id == 2) return 94;
     return id <= 5 ? 64 : 40;
@@ -64,6 +71,7 @@ class SimulationControls {
   }
 
   int buttonAt(float x, float y, boolean settingsVisible) {
+    if (inside(VIDEO_BUTTON, x, y)) return VIDEO_BUTTON;
     for (int id = 0; id < (settingsVisible ? 12 : 6); id++) {
       if (inside(id, x, y)) return id;
     }
@@ -75,7 +83,13 @@ class SimulationControls {
     noStroke();
     fill(!available ? color(207, 214, 200)
       : selected ? color(209, 172, 74) : color(234, 239, 225));
+    if (joystickSelection >= 0 && toolbarButtons[joystickSelection] == id) {
+      stroke(248, 208, 99);
+      strokeWeight(2);
+    }
     rect(buttonX(id), buttonY(id), buttonWidth(id), 30, 4);
+    noStroke();
+    strokeWeight(1);
     fill(available ? color(34, 61, 43) : color(124, 135, 119));
     textSize(13);
     textAlign(CENTER, CENTER);
@@ -97,6 +111,7 @@ class SimulationControls {
     for (int i = 0; i < speeds.length; i++) {
       drawButton(3 + i, speeds[i] + "배", snapshot.speedMultiplier == speeds[i]);
     }
+    drawButton(VIDEO_BUTTON, videoEnabled ? "영상 인식 켜짐" : "영상 인식 꺼짐", videoEnabled);
     fill(247, 247, 231);
     textSize(13);
     textAlign(RIGHT, TOP);
@@ -165,7 +180,25 @@ class SimulationControls {
     return true;
   }
 
+  void hardwareCommand(char command) {
+    if (command == 'L' || command == 'R') {
+      int direction = command == 'L' ? -1 : 1;
+      if (joystickSelection < 0) joystickSelection = direction < 0 ? toolbarButtons.length - 1 : 0;
+      else joystickSelection = (joystickSelection + direction + toolbarButtons.length) % toolbarButtons.length;
+    } else if (command == 'P') {
+      if (joystickSelection >= 0) activate(toolbarButtons[joystickSelection]);
+    } else if (command >= '0' && command <= '6') {
+      activate(toolbarButtons[command - '0']);
+    }
+  }
+
   void activate(int id) {
+    if (!enabled(id)) return;
+    if (id == VIDEO_BUTTON) {
+      videoEnabled = !videoEnabled;
+      lastRequest = videoEnabled ? "영상 입력 허용" : "영상 입력 중지";
+      return;
+    }
     if (id >= 6) {
       if (id == 6) leopardCats -= 2;
       if (id == 7) leopardCats += 2;
