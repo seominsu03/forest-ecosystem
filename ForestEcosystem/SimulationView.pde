@@ -3,6 +3,7 @@ class SimulationView {
   final Camera2D camera = new Camera2D(0, 65, 900, 675, 200, 150);
   final MapScene scene;
   final WorldView3D world3D;
+  final AnimalSelectionAudio selectionAudio;
   final WeatherVisuals weather = new WeatherVisuals();
   final WeatherPanel weatherPanel;
   final HandWeatherController handWeather;
@@ -42,6 +43,7 @@ class SimulationView {
   SimulationView(PApplet parent, MapScene scene) {
     this.scene = scene;
     world3D = new WorldView3D(scene, weather);
+    selectionAudio = new AnimalSelectionAudio(parent);
     handWeather = new HandWeatherController(parent, weather);
     handWeather.world = world3D;
     weatherPanel = new WeatherPanel(weather, handWeather);
@@ -282,6 +284,14 @@ class SimulationView {
     return labels[state.ordinal()];
   }
 
+  private void selectAnimal(long id) {
+    selectedId = id;
+    AnimalSnapshot animal = selectedAnimal();
+    if (animal == null) return;
+    selectedTab = 0;
+    selectionAudio.play(animal.species);
+  }
+
   AnimalSnapshot selectedAnimal() {
     for (AnimalSnapshot animal : latest.animals) {
       if (animal.id == selectedId) return animal;
@@ -428,10 +438,10 @@ class SimulationView {
           forestInterior.open = false;
         } else if (forestInterior.open) {
           long clicked = forestInterior.animalAt(x, y, latest, caveIds);
-          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+          if (clicked >= 0) selectAnimal(clicked);
         } else {
           long clicked = cave.animalAt(x, y, caveIds);
-          if (clicked >= 0) { selectedId = clicked; selectedTab = 0; }
+          if (clicked >= 0) selectAnimal(clicked);
         }
       }
       return;
@@ -457,8 +467,7 @@ class SimulationView {
       if (world3D.followId >= 0) { pressed = false; return; }
       long clickedAnimal = world3D.pick(x, y);
       if (clickedAnimal >= 0) {
-        selectedId = clickedAnimal;
-        selectedTab = 0;
+        selectAnimal(clickedAnimal);
       } else if (world3D.caveAt(x, y)) {
         world3D.enterArea("cave");
         selectedId = -1;
