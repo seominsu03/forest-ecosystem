@@ -50,6 +50,7 @@ class SimulationView {
   }
 
   void setSourceLabel(String label) {
+    selectionAudio.stop();
     sourceLabel = label;
     world3D.reset();
     cave.open = false;
@@ -93,6 +94,7 @@ class SimulationView {
     }
     displayedState = snapshot.state;
     if (displayedRun != snapshot.runId) {
+      selectionAudio.stop();
       selectedId = -1;
       cave.open = false;
       forestInterior.open = false;
@@ -296,6 +298,7 @@ class SimulationView {
     for (AnimalSnapshot animal : latest.animals) {
       if (animal.id == selectedId) return animal;
     }
+    if (selectedId >= 0) selectionAudio.stop();
     selectedId = -1;
     return null;
   }

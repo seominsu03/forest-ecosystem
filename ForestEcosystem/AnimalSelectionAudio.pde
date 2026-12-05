@@ -21,11 +21,18 @@ class AnimalSelectionAudio {
   synchronized void play(Species species) {
     Clip clip = clips.get(species);
     if (clip == null && !unavailable.contains(species)) clip = load(species);
-    if (playing != null) playing.stop();
+    stop();
     playing = clip;
     if (playing == null) return;
     playing.setFramePosition(0);
     playing.start();
+  }
+
+  synchronized void stop() {
+    if (playing != null) {
+      playing.stop();
+      playing = null;
+    }
   }
 
   private Clip load(Species species) {
@@ -45,8 +52,8 @@ class AnimalSelectionAudio {
   }
 
   public synchronized void dispose() {
+    stop();
     for (Clip clip : clips.values()) clip.close();
     clips.clear();
-    playing = null;
   }
 }
