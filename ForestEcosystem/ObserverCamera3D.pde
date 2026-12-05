@@ -4,6 +4,8 @@ class ObserverCamera3D {
   float yaw = -0.35f, pitch = 0.85f;
   PVector eye = new PVector(), target = new PVector();
   float followAngle;
+  float thirdYaw,thirdPitch=0.45f,thirdDistance=10;
+  boolean thirdReady;
   boolean trackingReady;
   String space = "";
   long previousNanos = System.nanoTime();
@@ -15,7 +17,7 @@ class ObserverCamera3D {
     trackingReady = false;
   }
 
-  void apply(PGraphics canvas, AnimalSnapshot followed, PVector localPosition, String nextSpace) {
+  void apply(PGraphics canvas, AnimalSnapshot followed, PVector localPosition, String nextSpace, boolean firstPerson) {
     long now = System.nanoTime();
     float dt = constrain((float)((now - previousNanos) / 1000000000.0), 0, 0.1f);
     previousNanos = now;
@@ -31,19 +33,32 @@ class ObserverCamera3D {
         : followed.species == Species.HARE ? 1.5f
         : followed.species == Species.ROE_DEER || followed.species == Species.WATER_DEER ? 3.3f : 1.9f;
       float alpha = 1 - exp(-10 * dt);
-      if (!trackingReady || !space.equals(nextSpace)) {
-        eye.set(x, -eyeHeight, z);
-        followAngle = followed.directionRadians;
-        trackingReady = true;
+      boolean initialize=!trackingReady || !space.equals(nextSpace);
+      if(firstPerson) {
+        if(initialize) {eye.set(x,-eyeHeight,z);followAngle=followed.directionRadians;}
+        else {
+          eye.x=lerp(eye.x,x,alpha);eye.y=lerp(eye.y,-eyeHeight,alpha);eye.z=lerp(eye.z,z,alpha);
+          float turn=atan2(sin(followed.directionRadians-followAngle),cos(followed.directionRadians-followAngle));
+          followAngle+=turn*alpha;
+        }
+        target.set(eye.x+cos(followAngle)*20,eye.y+0.4f,eye.z+sin(followAngle)*20);
       } else {
-        eye.x = lerp(eye.x, x, alpha);
-        eye.y = lerp(eye.y, -eyeHeight, alpha);
-        eye.z = lerp(eye.z, z, alpha);
-        float turn = atan2(sin(followed.directionRadians - followAngle), cos(followed.directionRadians - followAngle));
-        followAngle += turn * alpha;
+        if(!thirdReady) {
+          thirdYaw=PI-0.25f;thirdPitch=0.45f;
+          thirdDistance=followed.species==Species.ROE_DEER || followed.species==Species.WATER_DEER?12:8;
+          thirdReady=true;
+        }
+        // Preserve the user-selected angle relative to the animal heading.
+        float bearing=followed.directionRadians+thirdYaw;
+        float tx=x,ty=-eyeHeight*0.65f,tz=z;
+        float ex=tx+cos(bearing)*cos(thirdPitch)*thirdDistance;
+        float ey=ty-sin(thirdPitch)*thirdDistance;
+        float ez=tz+sin(bearing)*cos(thirdPitch)*thirdDistance;
+        if(initialize) {eye.set(ex,ey,ez);target.set(tx,ty,tz);}
+        else {eye.set(lerp(eye.x,ex,alpha),lerp(eye.y,ey,alpha),lerp(eye.z,ez,alpha));
+          target.set(lerp(target.x,tx,alpha),lerp(target.y,ty,alpha),lerp(target.z,tz,alpha));}
       }
-      space = nextSpace;
-      target.set(eye.x + cos(followAngle) * 20, eye.y + 0.4f, eye.z + sin(followAngle) * 20);
+      trackingReady=true;space=nextSpace;
     }
     canvas.perspective(fov, (float)canvas.width / canvas.height, 0.12f, 1600);
     canvas.camera(eye.x, eye.y, eye.z, target.x, target.y, target.z, 0, 1, 0);
@@ -59,6 +74,12 @@ class ObserverCamera3D {
     yaw -= dx * 0.008f;
     pitch = constrain(pitch + dy * 0.006f, 0.25f, 1.35f);
   }
+
+  void orbitFollow(float dx,float dy) {
+    thirdYaw-=dx*0.008f;
+    thirdPitch=constrain(thirdPitch+dy*0.006f,0.15f,1.25f);
+  }
+  void zoomFollow(float count) {thirdDistance=constrain(thirdDistance*pow(1.12f,count),5,28);}
 
   void zoom(float count) { distance = constrain(distance * pow(1.12f, count), 35, 420); }
 

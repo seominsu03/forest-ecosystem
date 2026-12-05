@@ -1,33 +1,40 @@
-// 담당 A. 풀의 위치, 섭취 상태와 재생 대기를 담당한다.
-// 구현 기준은 ../문서/개발가이드.md를 따른다.
 class Plant {
-  private static final long REGROWTH_STEPS = 600;
+  private static final int REGROWTH_TICKS = (int) (EcosystemConfig.PLANT_REGROWTH_SECONDS / EcosystemConfig.STEP_SECONDS) * 8;
   final long id;
   float x, y;
   boolean active = true;
-  private long regrowthStep;
+  private int remainingTicks;
 
   Plant(long id) {
     this.id = id;
     randomizeLocation();
   }
 
+  void consume() {
+    active = false;
+    remainingTicks = REGROWTH_TICKS;
+  }
+
+  boolean regrow(DisasterSnapshot disaster, WeatherType weather) {
+    int normalRate = 8; // Rain has no additional growth multiplier in the agreed rules.
+    remainingTicks -= disaster.type == DisasterType.DROUGHT ? normalRate / 2 : normalRate;
+    if (remainingTicks > 0) return false;
+    replant(disaster);
+    return true;
+  }
+
+  void replant(DisasterSnapshot disaster) {
+    do {
+      randomizeLocation();
+    } while (disaster.type == DisasterType.WILDFIRE
+      && sq(x - disaster.centerX) + sq(y - disaster.centerY) <= sq(disaster.radius));
+    active = true;
+  }
+
   private void randomizeLocation() {
     PVector position = forestTerrain.landPosition(null);
     x = position.x;
     y = position.y;
-  }
-
-  void consume(long step) {
-    active = false;
-    regrowthStep = step + REGROWTH_STEPS;
-  }
-
-  boolean regrowIfDue(long step) {
-    if (active || step < regrowthStep) return false;
-    randomizeLocation();
-    active = true;
-    return true;
   }
 
   PlantSnapshot snapshot() {

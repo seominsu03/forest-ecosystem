@@ -10,7 +10,14 @@ class Animal {
   final Species species;
   final Sex sex;
   final SpeciesProfile profile;
-  final double initialAgeSeconds, lifespanSeconds;
+  final double initialAgeSeconds, lifespanSeconds, bornAtSeconds;
+  long nextAttackStep, nextBirthStep, lastPreySeenStep, lastFedStep = -1, lastAttackStep = -1;
+  boolean exhausted, healing, seekingGrass;
+  long nextHuntStep;
+  DeathCause deathCause;
+  Animal prey;
+  float lastSeenX, lastSeenY, fleeDirection;
+  long fleeUntilStep;
   float x, y, directionRadians;
   float health, energy = 70, stamina = EcosystemConfig.MAX_STAMINA;
   AnimalState state = AnimalState.WANDER;
@@ -22,7 +29,12 @@ class Animal {
   private PVector habitatGoal;
 
   Animal(long id, Species species, Sex sex, SpeciesProfile profile) {
+    this(id, species, sex, profile, 0, false);
+  }
+
+  Animal(long id, Species species, Sex sex, SpeciesProfile profile, double bornAtSeconds, boolean newborn) {
     this.id = id;
+    this.bornAtSeconds = bornAtSeconds;
     this.species = species;
     this.sex = sex;
     this.profile = profile;
@@ -33,7 +45,8 @@ class Animal {
     directionRadians = random(TWO_PI);
     health = profile.maxHealth;
     lifespanSeconds = random((float) profile.minLifespanSeconds, (float) profile.maxLifespanSeconds);
-    initialAgeSeconds = random((float) profile.maturitySeconds, (float) (lifespanSeconds / 2));
+    initialAgeSeconds = newborn ? 0 : random((float) profile.maturitySeconds, (float) (lifespanSeconds / 2));
+    if (newborn) energy = 60;
   }
 
   boolean eatsGrassAsPrimaryFood() {
@@ -50,18 +63,78 @@ class Animal {
     float dx = plant.x - x;
     float dy = plant.y - y;
     if (dx * dx + dy * dy > 1.5f * 1.5f) return false;
-    energy = min(EcosystemConfig.MAX_ENERGY, energy + 22);
-    state = AnimalState.EAT;
+    feed(eatsGrassAsPrimaryFood() ? 22 : 8);
     return true;
   }
 
-  Plant nearestVisiblePlant(List<Plant> candidates) {
+  void feed(float amount) {
+    energy = min(EcosystemConfig.MAX_ENERGY, energy + amount);
+    state = AnimalState.EAT;
+  }
+
+  double age(double elapsedSeconds) {
+    return initialAgeSeconds + elapsedSeconds - bornAtSeconds;
+  }
+
+  boolean hungry() {
+    return energy < SATED_ENERGY;
+  }
+
+  boolean canSee(float targetX, float targetY, float range) {
+    float dx = targetX - x;
+    float dy = targetY - y;
+    float distanceSquared = dx * dx + dy * dy;
+    return distanceSquared <= range * range
+      && dx * cos(directionRadians) + dy * sin(directionRadians)
+        >= sqrt(distanceSquared) * cos(profile.visionAngleRadians / 2);
+  }
+
+  void sprint() {
+    float rate = species == Species.LEOPARD_CAT ? 22 : species == Species.MARTEN ? 16 : 18;
+    stamina = max(0, stamina - (float) (rate * EcosystemConfig.STEP_SECONDS));
+    if (stamina <= 10) exhausted = true;
+  }
+
+  boolean restIfNeeded() {
+    if (stamina <= 10) exhausted = true;
+    if (energy < 55 || health >= profile.maxHealth * 0.9f) healing = false;
+    else if (health <= profile.maxHealth * 0.8f) healing = true;
+    if (!exhausted && !healing) return false;
+    rest();
+    return true;
+  }
+
+  void rest() {
+    state = AnimalState.REST;
+    stamina = min(EcosystemConfig.MAX_STAMINA, stamina + (float) (20 * EcosystemConfig.STEP_SECONDS));
+    if (stamina >= 60) exhausted = false;
+    if (energy >= 55 && health < profile.maxHealth * 0.9f) {
+      health = min(profile.maxHealth * 0.9f, health + (float) (2 * EcosystemConfig.STEP_SECONDS));
+    }
+  }
+
+  void moveToward(float targetX, float targetY, float speed) {
+    float dx = targetX - x;
+    float dy = targetY - y;
+    if (dx == 0 && dy == 0) return;
+    directionRadians = atan2(dy, dx);
+    moveForward(min(sqrt(dx * dx + dy * dy), (float) (speed * EcosystemConfig.STEP_SECONDS)));
+  }
+
+  void flee(float speed) {
+    state = AnimalState.FLEE;
+    directionRadians = fleeDirection;
+    moveForward((float) (speed * EcosystemConfig.STEP_SECONDS));
+    fleeDirection = directionRadians;
+  }
+
+  Plant nearestVisiblePlant(List<Plant> candidates, float range) {
     Plant nearest = null;
     float nearestDistanceSquared = Float.POSITIVE_INFINITY;
     float forwardX = cos(directionRadians);
     float forwardY = sin(directionRadians);
     float minimumCosine = cos(profile.visionAngleRadians / 2);
-    float rangeSquared = profile.visionRange * profile.visionRange;
+    float rangeSquared = range * range;
     for (Plant plant : candidates) {
       float dx = plant.x - x;
       float dy = plant.y - y;
@@ -76,20 +149,11 @@ class Animal {
   }
 
   void move(Plant target) {
-    if ((state == AnimalState.REST && energy >= 55) || energy >= SATED_ENERGY) {
-      state = AnimalState.REST;
-      stamina = min(EcosystemConfig.MAX_STAMINA, stamina + 5 * (float)EcosystemConfig.STEP_SECONDS);
-      return;
-    }
     if (target != null && energy < SATED_ENERGY) {
       state = AnimalState.SEEK_FOOD;
       wanderSteps = 0;
       satedSteps = 0;
-      float dx = target.x - x;
-      float dy = target.y - y;
-      if (dx == 0 && dy == 0) return;
-      directionRadians = atan2(dy, dx);
-      moveForward(min(sqrt(dx * dx + dy * dy), (float) (profile.baseSpeed * EcosystemConfig.STEP_SECONDS)));
+      moveToward(target.x, target.y, profile.baseSpeed);
       return;
     }
 
@@ -98,7 +162,10 @@ class Animal {
     if (energy >= SATED_ENERGY) {
       boolean moving = satedSteps < SATED_CYCLE_STEPS / 2;
       satedSteps = (satedSteps + 1) % SATED_CYCLE_STEPS;
-      if (!moving) return;
+      if (!moving) {
+        rest();
+        return;
+      }
       speed *= SATED_SPEED_FACTOR;
     } else {
       satedSteps = 0;
@@ -152,11 +219,11 @@ class Animal {
         caveInsideX = caveRestX;
         caveInsideY = caveRestY;
         state = AnimalState.REST;
-        stamina = min(EcosystemConfig.MAX_STAMINA, stamina + 5 * (float)EcosystemConfig.STEP_SECONDS);
+        rest();
       } else {
         state = AnimalState.WANDER;
         directionRadians = atan2(dy, dx);
-        float distance = min(remaining, profile.baseSpeed * (float)EcosystemConfig.STEP_SECONDS);
+        float distance = min(remaining, profile.baseSpeed * (hungry() ? 1 : SATED_SPEED_FACTOR) * (float)EcosystemConfig.STEP_SECONDS);
         caveInsideX += dx / remaining * distance;
         caveInsideY += dy / remaining * distance;
       }
@@ -183,14 +250,18 @@ class Animal {
     }
     state = AnimalState.WANDER;
     directionRadians = atan2(waypoint.y - y, waypoint.x - x);
-    moveForward(min(dist(x, y, waypoint.x, waypoint.y), profile.baseSpeed * (float)EcosystemConfig.STEP_SECONDS));
+    moveForward(min(dist(x, y, waypoint.x, waypoint.y), profile.baseSpeed * (hungry() ? 1 : SATED_SPEED_FACTOR) * (float)EcosystemConfig.STEP_SECONDS));
     return true;
   }
 
-  AnimalSnapshot snapshot(double elapsedSeconds) {
+  float visionRange(boolean night) {
+    return species == Species.LEOPARD_CAT ? profile.visionRange * (night ? 1.35f : 0.65f) : profile.visionRange;
+  }
+
+  AnimalSnapshot snapshot(double elapsedSeconds, float effectiveVisionRange) {
     return new AnimalSnapshot(id, species, sex, state, x, y, directionRadians,
       health, profile.maxHealth, energy, EcosystemConfig.MAX_ENERGY, stamina, EcosystemConfig.MAX_STAMINA,
-      initialAgeSeconds + elapsedSeconds, lifespanSeconds, profile.baseSpeed,
-      profile.sprintSpeed, profile.visionRange, profile.visionAngleRadians);
+      age(elapsedSeconds), lifespanSeconds, profile.baseSpeed,
+      profile.sprintSpeed, effectiveVisionRange, profile.visionAngleRadians, lastAttackStep, lastFedStep);
   }
 }

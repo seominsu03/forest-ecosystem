@@ -3,9 +3,14 @@
 class EcosystemConfig {
   static final double STEP_SECONDS = 0.05d;
   static final double DAY_SECONDS = 30.0;
+  static final int DAY_STEPS = (int) (DAY_SECONDS / STEP_SECONDS);
   static final float MAP_WIDTH = 200;
   static final float MAP_HEIGHT = 150;
   static final int INITIAL_PLANTS = 120;
+  static final double PLANT_REGROWTH_SECONDS = 45;
+  static final int MANUAL_WEATHER_DAYS = 3;
+  static final float WEATHER_CHANGE_CHANCE = 0.5f;
+  static final int INITIAL_LEOPARD_CATS = 6, INITIAL_MARTENS = 6;
   static final float MAX_ENERGY = 100;
   static final float MAX_STAMINA = 100;
 
@@ -20,8 +25,30 @@ class EcosystemConfig {
     profiles.put(Species.MARTEN, new SpeciesProfile(5.0f, 9.6f, 23, 110, 94, 3, 4, 12, 18, 28));
   }
 
+  boolean isNight(long step) {
+    return step % DAY_STEPS >= DAY_STEPS / 2;
+  }
+
+  boolean hunts(Species predator, Species prey) {
+    switch (predator) {
+      case LEOPARD_CAT: return prey == Species.HARE || prey == Species.VOLE;
+      case MARTEN: return prey == Species.VOLE || prey == Species.ROE_DEER || prey == Species.WATER_DEER;
+      default: return false;
+    }
+  }
+
+  float preyEnergy(Species prey) {
+    switch (prey) {
+      case VOLE: return 45;
+      case HARE: return 55;
+      case ROE_DEER: return 75;
+      case WATER_DEER: return 85;
+      default: throw new IllegalArgumentException("Not a prey species: " + prey);
+    }
+  }
+
   StartSettings defaultStartSettings() {
-    return new StartSettings(4, 4, 1.0);
+    return new StartSettings(INITIAL_LEOPARD_CATS, INITIAL_MARTENS, 1.0);
   }
 
   int initialCount(Species species, StartSettings settings) {

@@ -3,7 +3,7 @@ class PopulationDashboard {
   boolean smallPyramidExpanded = true;
   final String[] names;
   final int[] colors;
-  final String[] tabs = {"개체 정보", "그래프", "피라미드", "설정"};
+  final String[] tabs = {"개체 정보", "그래프", "피라미드", "설정", "이벤트"};
 
   PopulationDashboard(String[] names, int[] colors) {
     this.names = names;
@@ -12,18 +12,18 @@ class PopulationDashboard {
 
   int tabAt(float x, float y) {
     if (y < 78 || y >= 112 || x < 912 || x >= 1188) return -1;
-    return (int)((x - 912) / 69);
+    return (int)((x - 912) / 55.2f);
   }
 
   void drawTabs(int selected) {
     textAlign(CENTER, CENTER);
-    textSize(13);
+    textSize(11);
     for (int i = 0; i < tabs.length; i++) {
       noStroke();
       fill(i == selected ? color(54, 91, 64) : color(225, 230, 216));
-      rect(912 + i * 69, 78, 65, 34, 5);
+      rect(912 + i * 55.2f, 78, 52, 34, 5);
       fill(i == selected ? color(255) : color(40, 65, 46));
-      text(tabs[i], 944.5f + i * 69, 95);
+      text(tabs[i], 938 + i * 55.2f, 95);
     }
     textAlign(LEFT, TOP);
   }
@@ -114,7 +114,7 @@ class PopulationDashboard {
     textSize(18);
     text("종별 개체 수", 920, 134);
     textSize(12);
-    text("시뮬레이션 " + nf((float)(snapshot.step / 600.0), 1, 2) + "일", 920, 165);
+    text("시뮬레이션 " + nf((float)(snapshot.step / (double)EcosystemConfig.DAY_STEPS), 1, 2) + "일", 920, 165);
     float left = 938;
     float top = 212;
     float chartWidth = 238;
