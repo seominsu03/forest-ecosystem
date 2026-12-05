@@ -13,7 +13,7 @@ void setup() {
   textFont(createFont("Malgun Gothic", 16));
   frameRate(60);
   MapScene scene = new MapScene();
-  simulationView = new SimulationView(scene);
+  simulationView = new SimulationView(this, scene);
   simulationDataSource = new SimulationDataSource();
   connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 이동과 풀 섭취");
 }

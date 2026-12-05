@@ -1,6 +1,7 @@
 // 단순 입체 모델을 직접 그린다. 외부 모델·라이브러리나 생태 계산 변경 없음.
 class WorldView3D {
   final PGraphics canvas;
+  final WeatherVisuals weather;
   final RabbitModel3D rabbitModel = new RabbitModel3D();
   final AnimalModels3D animalModels = new AnimalModels3D(rabbitModel);
   int previewIndex;
@@ -18,8 +19,8 @@ class WorldView3D {
   final ForestInterior forestLayout = new ForestInterior();
   float caveScreenX, caveScreenY, caveScreenZ;
 
-  WorldView3D(MapScene scene) {
-    this.scene = scene;
+  WorldView3D(MapScene scene, WeatherVisuals weather) {
+    this.scene = scene; this.weather = weather;
     canvas = createGraphics(900, 675, P3D);
     canvas.noSmooth();
   }
@@ -116,11 +117,13 @@ class WorldView3D {
       : followed != null && activeSpace.equals("forest") ? forestPosition(followed) : null;
     hits.clear();
     canvas.beginDraw();
-    canvas.background(activeSpace.equals("cave") ? color(33, 34, 29) : color(157, 201, 218));
+    canvas.background(activeSpace.equals("cave") ? color(33, 34, 29) : weather.sky());
     canvas.hint(ENABLE_DEPTH_TEST);
     camera.apply(canvas, followed, localPosition, activeSpace);
-    canvas.ambientLight(135, 141, 129);
-    canvas.directionalLight(205, 203, 177, -0.4f, 0.8f, -0.25f);
+    if (activeSpace.equals("cave")) {
+      canvas.ambientLight(135, 141, 129);
+      canvas.directionalLight(205, 203, 177, -.4f, .8f, -.25f);
+    } else weather.lights(canvas);
     canvas.noStroke();
     if (activeSpace.equals("cave")) {
       drawCave(snapshot, positions, selectedId);
