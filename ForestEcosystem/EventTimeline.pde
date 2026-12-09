@@ -22,6 +22,11 @@ class EventTimeline {
   int pressedFilter=-1;
   float filterPressX,filterPressY;
   TimelineEntry latestStrike;
+  final ArrayList<TimelineEntry> extinctionQueue=new ArrayList<TimelineEntry>();
+  boolean hadAnimals, extinctionSummaryShown;
+  volatile int extinctionWindowVersion;
+  javax.swing.JDialog extinctionWindow;
+  javax.swing.JTextArea extinctionMessages;
   EventTimeline(String[] names){this.names=names;}
 
   void update(SimulationSnapshot snapshot,ViewDataSource source){
@@ -29,9 +34,11 @@ class EventTimeline {
     if(runId!=snapshot.runId || generation!=currentGeneration){
       generation=currentGeneration;
       entries.clear();counts.clear();extinct.clear();scrollOffset=0;latestStrike=null;pressedFilter=-1;filter=TimelineCategory.ALL;
+      extinctionQueue.clear();hadAnimals=false;extinctionSummaryShown=false;closeExtinctionWindow();
       lastNotice=lastPopulation=-1;order=0;runId=snapshot.runId;
       PopulationInitialState initial=source instanceof PopulationDataSource?((PopulationDataSource)source).initialPopulation():null;
       counts.putAll(initial!=null && initial.runId==runId?initial.populationCounts:snapshot.populationCounts);
+      for(Integer count:counts.values())if(count>0)hadAnimals=true;
     }
     if(source instanceof SimulationNoticeDataSource){
       for(SimulationNotice notice:((SimulationNoticeDataSource)source).simulationNoticesAfter(lastNotice)){
@@ -65,11 +72,29 @@ class EventTimeline {
         if(event.type==PopulationEventType.BIRTH)add(event.step,TimelineCategory.BIRTH,"번식 · "+names[event.species.ordinal()]+" 1마리 출생");
         else add(event.step,TimelineCategory.DEATH,"사망 · "+names[event.species.ordinal()]+" 1마리 · "+deathCauseName(event.deathCause));
         if(before>0 && after==0 && !extinct.contains(event.species)){
-          extinct.add(event.species);add(event.step,TimelineCategory.EXTINCTION,names[event.species.ordinal()]+" 멸종 · 0마리");
+          extinct.add(event.species);
+          String message=names[event.species.ordinal()]+" 멸종 · 0마리";
+          add(event.step,TimelineCategory.EXTINCTION,message);
+          // Individual extinctions stay in the event timeline; no separate window yet.
         }
       }
     }
+    int total=0;
+    for(Integer count:snapshot.populationCounts.values())total+=count;
+    if(total>0)hadAnimals=true;
+    if(hadAnimals && total==0 && !extinctionSummaryShown && snapshot.state!=SimulationState.READY) {
+      extinctionSummaryShown=true;
+      long lastExtinction=0;
+      for(TimelineEntry entry:entries)if(entry.category==TimelineCategory.EXTINCTION)
+        lastExtinction=maxStep(lastExtinction,entry.step);
+      extinctionQueue.add(new TimelineEntry(lastExtinction,order,TimelineCategory.EXTINCTION,"모든 동물이 멸종했습니다 · 총 0마리"));
+      // entries are already sorted by simulation step, then event order.
+      int rank=0;
+      for(TimelineEntry entry:entries)if(entry.category==TimelineCategory.EXTINCTION)
+        extinctionQueue.add(new TimelineEntry(entry.step,entry.order,entry.category,(++rank)+". "+entry.text));
+    }
   }
+  long maxStep(long a,long b){return a>b?a:b;}
 
   String deathCauseName(DeathCause cause) {
     if(cause==null)return "원인 미제공";
@@ -88,6 +113,53 @@ class EventTimeline {
       public int compare(TimelineEntry a,TimelineEntry b){int c=Long.compare(a.step,b.step);return c!=0?c:Long.compare(a.order,b.order);}
     });
     if(scrollOffset>0 && (filter==TimelineCategory.ALL || filter==category))scrollOffset++;
+  }
+  String extinctionTime(long step) {
+    long day=step/EcosystemConfig.DAY_STEPS+1;
+    int minute=(int)((step%EcosystemConfig.DAY_STEPS)*1440L/EcosystemConfig.DAY_STEPS);
+    return "시뮬레이션 "+day+"일차 "+nf(minute/60,2)+":"+nf(minute%60,2)
+      +" · 경과 "+nf((float)(step*EcosystemConfig.STEP_SECONDS),1,2)+"초";
+  }
+  void closeExtinctionWindow() {
+    extinctionWindowVersion++;
+    javax.swing.SwingUtilities.invokeLater(new Runnable(){public void run(){
+      if(extinctionWindow!=null)extinctionWindow.dispose();
+      extinctionWindow=null;extinctionMessages=null;
+    }});
+  }
+  public void dispose(){closeExtinctionWindow();}
+  void drawExtinctionNotice() {
+    if(extinctionQueue.isEmpty())return;
+    final StringBuilder messages=new StringBuilder();
+    for(TimelineEntry entry:extinctionQueue)
+      messages.append(entry.text).append("\n").append(extinctionTime(entry.step)).append("\n\n");
+    for(Species species:Species.values())if(!extinct.contains(species))
+      messages.append(names[species.ordinal()]).append(" · 멸종 시각 기록 없음 (시작 시 0마리인 종 포함)\n");
+    extinctionQueue.clear();
+    final int version=extinctionWindowVersion;
+    javax.swing.SwingUtilities.invokeLater(new Runnable(){public void run(){
+      if(version!=extinctionWindowVersion)return;
+      boolean created=extinctionWindow==null || !extinctionWindow.isDisplayable();
+      if(created) {
+        extinctionWindow=new javax.swing.JDialog((java.awt.Frame)null,"생태계 · 전체 멸종 결과",false);
+        extinctionWindow.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        extinctionMessages=new javax.swing.JTextArea();
+        extinctionMessages.setEditable(false);extinctionMessages.setLineWrap(true);extinctionMessages.setWrapStyleWord(true);
+        extinctionMessages.setFont(new java.awt.Font("Malgun Gothic",java.awt.Font.PLAIN,15));
+        extinctionMessages.setMargin(new java.awt.Insets(16,16,16,16));
+        extinctionWindow.add(new javax.swing.JScrollPane(extinctionMessages),java.awt.BorderLayout.CENTER);
+        javax.swing.JButton close=new javax.swing.JButton("닫기 · 알림은 진행 상태를 바꾸지 않음");
+        close.setFont(new java.awt.Font("Malgun Gothic",java.awt.Font.PLAIN,13));
+        close.addActionListener(new java.awt.event.ActionListener(){public void actionPerformed(java.awt.event.ActionEvent event){
+          extinctionWindow.dispose();
+        }});
+        extinctionWindow.add(close,java.awt.BorderLayout.SOUTH);
+        extinctionWindow.setSize(580,470);extinctionWindow.setLocationRelativeTo(null);
+      }
+      extinctionMessages.append(messages.toString());
+      extinctionMessages.setCaretPosition(0);
+      if(created)extinctionWindow.setVisible(true);
+    }});
   }
   void drawToast(long step) {
     if(latestStrike==null || step<latestStrike.step || (step-latestStrike.step)*EcosystemConfig.STEP_SECONDS>=2)return;
@@ -129,7 +201,8 @@ class EventTimeline {
       TimelineEntry entry=visible.get(index);float y=239+row*82;
       noStroke();fill(232,237,224);rect(914,y,274,74,4);
       fill(81,101,77);textSize(10);
-      text(nf((float)(entry.step/(double)EcosystemConfig.DAY_STEPS),1,2)+"일 · "+nf((float)(entry.step*EcosystemConfig.STEP_SECONDS),1,2)+"초",923,y+8);
+      text(entry.category==TimelineCategory.EXTINCTION?extinctionTime(entry.step)
+        :nf((float)(entry.step/(double)EcosystemConfig.DAY_STEPS),1,2)+"일 · "+nf((float)(entry.step*EcosystemConfig.STEP_SECONDS),1,2)+"초",923,y+8);
       fill(35,60,42);textSize(12);text(entry.text,923,y+27,255,43);
     }
     fill(87,103,80);textSize(10);

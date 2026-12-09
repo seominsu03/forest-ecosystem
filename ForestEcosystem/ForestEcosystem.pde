@@ -6,6 +6,7 @@ ViewDataSource viewDataSource;
 SimulationView simulationView;
 SimulationDataSource simulationDataSource;
 JoystickCamera joystickCamera;
+final EventFocus eventFocus=new EventFocus();
 
 void setup() {
   size(1200, 740, P3D);
@@ -29,28 +30,37 @@ void connectViewDataSource(ViewDataSource source, String label) {
 
 void draw() {
   if (viewDataSource == simulationDataSource) simulationDataSource.advanceToNow();
-  joystickCamera.update(simulationView.world3D,simulationView.weatherPanel.isOpen());
+  eventFocus.update(viewDataSource,simulationView);
+  joystickCamera.update(simulationView.world3D,simulationView.weatherPanel.isOpen() || eventFocus.isActive());
   simulationView.render(viewDataSource.snapshot(), viewDataSource);
 }
 
 void mousePressed() {
+  if(eventFocus.isActive())return;
   if (mouseButton == LEFT) simulationView.press(mouseX, mouseY);
   else if (mouseButton == RIGHT) simulationView.beginOrbit(mouseX, mouseY);
 }
 
 void mouseDragged() {
+  if(eventFocus.isActive())return;
   simulationView.drag(mouseX, mouseY);
 }
 
 void mouseReleased() {
+  if(eventFocus.isActive())return;
   simulationView.release(mouseX, mouseY);
 }
 
 void mouseWheel(MouseEvent event) {
+  if(eventFocus.isActive()) {
+    if(simulationView.camera.contains(mouseX,mouseY))simulationView.world3D.camera.zoom(event.getCount());
+    return;
+  }
   simulationView.wheel(mouseX, mouseY, event.getCount());
 }
 
 void keyPressed() {
+  if(eventFocus.isActive()){if(key==ESC)key=0;return;}
   if(key==CODED && keyCode==java.awt.event.KeyEvent.VK_F9) {
     if(joystickCamera!=null)joystickCamera.connect();
     return;

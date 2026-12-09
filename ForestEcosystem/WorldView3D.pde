@@ -21,6 +21,7 @@ class WorldView3D {
   boolean interpolateMovement;
   long renderStep;
   float lightningFlash;
+  SimulationNotice observation;
   long heartFocus=-1, activeHeart=-1;
   float heartFaceX,heartFaceY;
   long heartsStarted;
@@ -163,7 +164,7 @@ class WorldView3D {
       drawForest(snapshot, caveIds, selectedId);
     } else {
       drawTerrain(snapshot);
-      drawWildfire(snapshot.disaster);
+      drawWildfire(observation!=null && observation.type==NoticeType.DISASTER_STARTED?observation.disaster:snapshot.disaster);
       for (int i = 0; i < scene.positions.size(); i++) {
         PVector position = scene.positions.get(i);
         drawDecoration(position.x, position.y, scene.kinds.get(i));
@@ -187,15 +188,15 @@ class WorldView3D {
       caveScreenY = canvas.screenY(forestTerrain.caveX, -4, forestTerrain.cliffBottom + 0.3f);
       caveScreenZ = canvas.screenZ(forestTerrain.caveX, -4, forestTerrain.cliffBottom + 0.3f);
     }
-    wildfireEffects.draw(canvas,snapshot.disaster,snapshot.step,activeSpace,camera);
+    wildfireEffects.draw(canvas,observation!=null && observation.type==NoticeType.DISASTER_STARTED?observation.disaster:snapshot.disaster,snapshot.step,activeSpace,camera);
     drawLightning(snapshot,activeSpace);
     canvas.endDraw();
   }
 
   void drawLightning(SimulationSnapshot snapshot,String space) {
-    LightningStrike strike=snapshot.lightning;
+    LightningStrike strike=observation!=null && observation.type==NoticeType.LIGHTNING?observation.lightning:snapshot.lightning;
     if(strike==null || space.equals("cave"))return;
-    float age=(float)((snapshot.step-strike.step)*EcosystemConfig.STEP_SECONDS);
+    float age=observation!=null && observation.type==NoticeType.LIGHTNING?0.15f:(float)((snapshot.step-strike.step)*EcosystemConfig.STEP_SECONDS);
     if(age<0 || age>=0.6f)return;
     float t=age/0.6f;
     float px=strike.x,pz=strike.y,sx=1,sz=1;

@@ -55,7 +55,7 @@ class Simulation {
         break;
       case SET_SPEED:
         double speed = request.speedMultiplier;
-        if (speed != 0.5 && speed != 1.0 && speed != 3.0) return false;
+        if (speed != 0.5 && speed != 1.0 && speed != 3.0 && speed != 10.0) return false;
         speedMultiplier = speed;
         break;
       case SET_WEATHER:

@@ -42,6 +42,7 @@ class SimulationView {
 
   SimulationView(PApplet parent, MapScene scene) {
     this.scene = scene;
+    parent.registerMethod("dispose",timeline);
     world3D = new WorldView3D(scene, weather);
     selectionAudio = new AnimalSelectionAudio(parent);
     handWeather = new HandWeatherController(parent, weather);
@@ -135,7 +136,7 @@ class SimulationView {
       text(world3D.animalModels.modelStatus(Species.values()[world3D.previewIndex]), 30, 131);
     }
     drawHeader(snapshot);
-    timeline.drawToast(snapshot.step);
+    if(!eventFocus.isActive())timeline.drawToast(snapshot.step);
     drawPanel(selected);
     if (!world3D.area.equals("map") || world3D.followId >= 0) {
       noStroke(); fill(238, 242, 225); rect(768, 78, 116, 31, 4);
@@ -144,6 +145,8 @@ class SimulationView {
     }
     cave.drawInterior(snapshot, caveIds, animalSprites, selectedId);
     forestInterior.draw(snapshot, caveIds, scene, animalSprites, selectedId);
+    if(!eventFocus.isActive())timeline.drawExtinctionNotice();
+    eventFocus.draw(timeline);
     weatherPanel.draw();
     popStyle();
   }

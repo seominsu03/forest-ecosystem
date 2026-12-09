@@ -23,6 +23,8 @@ class SimulationControls {
   }
 
   boolean enabled(int id) {
+    if(id==16)return snapshot!=null && source!=null
+      && (snapshot.state==SimulationState.RUNNING || snapshot.state==SimulationState.PAUSED);
     if(id>=12) {
       if(joystickCamera==null)return false;
       if(id==12)return joystickCamera.connection==null && joystickCamera.ports.length>0;
@@ -48,20 +50,23 @@ class SimulationControls {
   }
 
   float buttonX(int id) {
+    if(id==16)return 711;
     if(id>=12)return 920+((id-12)%2)*132;
     if (id == 0) return 260;
     if (id == 1) return 340;
     if (id == 2) return 442;
-    if (id <= 5) return 540 + (id - 3) * 72;
+    if (id <= 5) return 540 + (id - 3) * 57;
     return id % 2 == 0 ? 922 : 1136;
   }
 
   float buttonY(int id) {
+    if(id==16)return 10;
     if(id>=12)return 520+((id-12)/2)*38;
     return id <= 5 ? 10 : 220 + ((id - 6) / 2) * 100;
   }
 
   float buttonWidth(int id) {
+    if(id==16 || (id>=3 && id<=5))return 51;
     if(id>=12)return 124;
     if (id == 0) return 72;
     if (id == 1 || id == 2) return 94;
@@ -74,6 +79,7 @@ class SimulationControls {
   }
 
   int buttonAt(float x, float y, boolean settingsVisible) {
+    if(inside(16,x,y))return 16;
     for (int id = 0; id < (settingsVisible ? 16 : 6); id++) {
       if (inside(id, x, y)) return id;
     }
@@ -107,6 +113,7 @@ class SimulationControls {
     for (int i = 0; i < speeds.length; i++) {
       drawButton(3 + i, speeds[i] + "배", snapshot.speedMultiplier == speeds[i]);
     }
+    drawButton(16,"10배",snapshot.speedMultiplier==10.0);
     fill(247, 247, 231);
     textSize(13);
     textAlign(RIGHT, TOP);
@@ -182,6 +189,11 @@ class SimulationControls {
   }
 
   void activate(int id) {
+    if(id==16) {
+      source.submit(new SimulationRequest(10.0));
+      lastRequest="10배속 요청 전송 · 적용 결과는 상태 표시 확인";
+      return;
+    }
     if(id>=12) {
       if(id==12)joystickCamera.nextPort();
       else if(id==13)joystickCamera.refreshPorts();
