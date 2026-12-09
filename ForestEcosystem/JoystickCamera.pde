@@ -4,7 +4,10 @@ import processing.serial.Serial;
 // Arduino sends J,x,y\n at115200; the joystick switch is intentionally unused.
 class JoystickCamera {
   final PApplet parent;
-  final String portName="COM4";
+  String portName="";
+  String[] ports=new String[0];
+  java.util.prefs.Preferences preferences;
+  boolean autoConnect;
   final int baudRate=115200;
   // User's observed neutral values. Dead zone suppresses resting noise.
   final int centerX=524,centerY=492,deadZone=60;
@@ -19,20 +22,43 @@ class JoystickCamera {
 
   JoystickCamera(PApplet parent) {
     this.parent=parent;parent.registerMethod("dispose",this);
+    try {
+      preferences=java.util.prefs.Preferences.userRoot().node("forest-ecosystem/joystick-camera");
+      portName=preferences.get("port","");autoConnect=preferences.getBoolean("autoConnect",false);
+    }catch(RuntimeException error){println("조이스틱 설정 읽기 실패: "+error.getMessage());}
+    refreshPorts();
   }
 
+  void refreshPorts() {
+    try {ports=Serial.list();}
+    catch(RuntimeException | LinkageError error){ports=new String[0];connectionMessage="포트 검색 실패";}
+  }
+  void nextPort() {
+    if(connection!=null || ports.length==0)return;
+    int selected=-1;
+    for(int i=0;i<ports.length;i++)if(ports[i].equals(portName))selected=i;
+    portName=ports[(selected+1)%ports.length];
+  }
+  void remember(boolean automatic) {
+    autoConnect=automatic;
+    if(preferences==null)return;
+    try {preferences.put("port",portName);preferences.putBoolean("autoConnect",automatic);preferences.flush();}
+    catch(Exception error){println("조이스틱 설정 저장 실패: "+error.getMessage());}
+  }
+  void disconnect(){stop();remember(false);connectionMessage="조이스틱 연결 해제";}
   void connect() {
     stop();
     try {
       boolean found=false;
-      for(String candidate:Serial.list())if(portName.equalsIgnoreCase(candidate)){found=true;break;}
-      if(!found){connectionMessage="COM4 없음 · 포트 확인 후 F9";println(connectionMessage);return;}
+      refreshPorts();
+      for(String candidate:ports)if(portName.equalsIgnoreCase(candidate)){found=true;break;}
+      if(!found){connectionMessage="설정에서 포트를 선택해 주세요";println(connectionMessage);return;}
       connection=new Serial(parent,portName,baudRate);
       connection.clear();receivedAt=0;updatedAt=System.nanoTime();
-      connectionMessage="COM4 연결 · 데이터 대기";
-      println("조이스틱 COM4 /115200 연결. Arduino 시리얼 모니터는 닫아 주세요.");
+      connectionMessage=portName+" 연결 · 데이터 대기";remember(true);
+      println("조이스틱 "+portName+" /115200 연결. Arduino 시리얼 모니터는 닫아 주세요.");
     }catch(RuntimeException | LinkageError error){
-      stop();connectionMessage="COM4 연결 실패 · 모니터 닫고 F9";
+      stop();connectionMessage=portName+" 연결 실패 · 모니터 닫고 F9";
       println(connectionMessage+" ("+error.getMessage()+")");
     }
   }
@@ -82,8 +108,8 @@ class JoystickCamera {
   boolean fresh(){return receivedAt!=0 && System.nanoTime()-receivedAt<=500000000L;}
   String statusText(){
     if(connection==null)return connectionMessage;
-    if(!fresh())return "COM4 데이터 대기 · F9 재연결";
-    return "조이스틱 COM4 · X "+rawX+" / Y "+rawY;
+    if(!fresh())return portName+" 데이터 대기 · F9 재연결";
+    return "조이스틱 "+portName+" · X "+rawX+" / Y "+rawY;
   }
   void stop(){
     Serial old=connection;connection=null;receivedAt=0;line.setLength(0);discardLine=false;

@@ -23,6 +23,13 @@ class SimulationControls {
   }
 
   boolean enabled(int id) {
+    if(id>=12) {
+      if(joystickCamera==null)return false;
+      if(id==12)return joystickCamera.connection==null && joystickCamera.ports.length>0;
+      if(id==13)return true;
+      if(id==14)return joystickCamera.connection==null && joystickCamera.portName.length()>0;
+      return id==15 && joystickCamera.connection!=null;
+    }
     if (snapshot == null || source == null) return false;
     if (id == 0) return snapshot.state == SimulationState.READY;
     if (id == 1) return snapshot.state == SimulationState.RUNNING
@@ -41,6 +48,7 @@ class SimulationControls {
   }
 
   float buttonX(int id) {
+    if(id>=12)return 920+((id-12)%2)*132;
     if (id == 0) return 260;
     if (id == 1) return 340;
     if (id == 2) return 442;
@@ -49,10 +57,12 @@ class SimulationControls {
   }
 
   float buttonY(int id) {
+    if(id>=12)return 520+((id-12)/2)*38;
     return id <= 5 ? 10 : 220 + ((id - 6) / 2) * 100;
   }
 
   float buttonWidth(int id) {
+    if(id>=12)return 124;
     if (id == 0) return 72;
     if (id == 1 || id == 2) return 94;
     return id <= 5 ? 64 : 40;
@@ -64,7 +74,7 @@ class SimulationControls {
   }
 
   int buttonAt(float x, float y, boolean settingsVisible) {
-    for (int id = 0; id < (settingsVisible ? 12 : 6); id++) {
+    for (int id = 0; id < (settingsVisible ? 16 : 6); id++) {
       if (inside(id, x, y)) return id;
     }
     return -1;
@@ -142,10 +152,16 @@ class SimulationControls {
     }
     fill(80, 96, 75);
     textSize(12);
-    text("배율이 작을수록 번식 간격이 짧아집니다.\n설정은 시작 버튼을 누를 때 전달합니다.\n초기화해도 입력한 설정은 보존합니다.", 920, 500);
-    text("요청 전송과 실제 적용은 다릅니다.\n상단 상태·배속은 수신한 결과입니다.", 920, 578);
-    if (source instanceof ExampleDataSource) {
-      text("현재는 정적 예시 데이터입니다.\n요청만 보관하며 진행·설정은 적용하지\n않습니다. A의 데이터 연결이 필요합니다.", 920, 640);
+    textSize(11);
+    text("설정은 시작 시 적용 · 초기화해도 보존",920,480);
+    fill(38,64,46);textSize(14);text("Arduino 조이스틱 · 115200",920,498);
+    if(joystickCamera!=null) {
+      String port=joystickCamera.portName.length()==0?"선택 안 함":joystickCamera.portName;
+      drawButton(12,port,false);drawButton(13,"목록 새로고침",false);
+      drawButton(14,"연결",false);drawButton(15,"연결 해제",false);
+      textSize(10);fill(80,96,75);
+      text(joystickCamera.statusText(),920,600,260,36);
+      text("포트 버튼을 눌러 순서대로 선택합니다.\n연결한 포트는 이 PC에 저장됩니다.\n다음 실행 시 자동 연결을 시도합니다.\n연결 해제하면 자동 연결도 끕니다.\n시리얼 모니터는 닫아 주세요.",920,642);
     }
   }
 
@@ -166,6 +182,13 @@ class SimulationControls {
   }
 
   void activate(int id) {
+    if(id>=12) {
+      if(id==12)joystickCamera.nextPort();
+      else if(id==13)joystickCamera.refreshPorts();
+      else if(id==14)joystickCamera.connect();
+      else if(id==15)joystickCamera.disconnect();
+      return;
+    }
     if (id >= 6) {
       if (id == 6) leopardCats -= 2;
       if (id == 7) leopardCats += 2;

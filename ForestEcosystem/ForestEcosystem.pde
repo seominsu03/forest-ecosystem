@@ -18,7 +18,7 @@ void setup() {
   simulationDataSource = new SimulationDataSource();
   connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
   joystickCamera=new JoystickCamera(this);
-  joystickCamera.connect();
+  if(joystickCamera.autoConnect)joystickCamera.connect();
 }
 
 // A가 ViewDataSource를 구현한 어댑터를 전달하면 같은 표시 경로를 사용한다.
