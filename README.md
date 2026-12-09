@@ -5,10 +5,10 @@ Processing **Java Mode**로 만드는 한국 숲 생태계 시뮬레이션입니
 ## 내려받아 실행하기
 
 1. **Processing 4 / Java Mode**를 설치합니다. 현재 안내 기준은 Windows 10/11이며, P3D를 지원하는 그래픽 환경이 필요합니다.
-2. GitHub에서 브랜치를 **`dev`로 선택**하고 **Code → Download ZIP**을 누른 뒤 압축을 풉니다. 또는 아래 명령으로 받습니다.
+2. GitHub에서 브랜치를 **`main`으로 선택**하고 **Code → Download ZIP**을 누른 뒤 압축을 풉니다. 또는 아래 명령으로 받습니다.
 
    ```text
-   git clone --branch dev https://github.com/seominsu03/forest-ecosystem.git
+   git clone --branch main https://github.com/seominsu03/forest-ecosystem.git
    ```
 
 3. Processing의 **스케치 → 라이브러리 가져오기 → 라이브러리 관리**에서 **Video Library for Processing 4**를 설치합니다. 확인에 사용한 환경은 Processing 4.5.6 / Video 2.2.2입니다. 웹캠을 사용하지 않더라도 현재 코드의 컴파일에 Video 라이브러리가 필요합니다. Serial 라이브러리는 Processing에 기본 제공됩니다.
@@ -17,7 +17,7 @@ Processing **Java Mode**로 만드는 한국 숲 생태계 시뮬레이션입니
 6. 실행 창의 **설정**에서 초기값(삵6·담비6·번식 간격1.00배)을 확인한 뒤 **시작**을 누릅니다. 마우스로 바로 이용할 수 있으며 Arduino·웹캠은 연결하지 않아도 됩니다.
 7. 종료는 실행 창의 **X** 또는 Processing의 **정지(■)**를 사용합니다. `Esc`는 내부 보기나 동물 관찰 시점을 닫습니다.
 
-기존 Git 복제본은 작업 변경을 먼저 확인한 뒤 `git switch dev`, `git pull --ff-only origin dev`로 갱신합니다. ZIP으로 받았다면 새 폴더에 풀어 이전 파일과 섞지 않습니다. 최신 통합본은 **dev**이며 main은 최종 통합 전 버전입니다.
+기존 Git 복제본은 작업 변경을 먼저 확인한 뒤 `git switch dev`, `git pull --ff-only origin dev`로 갱신합니다. ZIP으로 받았다면 새 폴더에 풀어 이전 파일과 섞지 않습니다. 2026-12-09 dev 통합본을 **main에도 반영했습니다**. 일반 실행은 main, 이후 개발 통합은 dev를 기준으로 합니다.
 
 한글 UI는 `Malgun Gothic`을 사용합니다. 현재 실행 안내는 Windows 10/11 기준이며 P3D 지원 그래픽 환경이 필요합니다. Windows 이외 환경의 한글 폰트·P3D·카메라 호환성은 별도 확인이 필요합니다.
 
