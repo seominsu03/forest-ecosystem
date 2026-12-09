@@ -192,7 +192,7 @@ class SimulationView {
     text(world3D.followId >= 0 ? (world3D.firstPerson?"동물 · 1인칭 관찰":"동물 · 3인칭 관찰") : world3D.area.equals("cave") ? "동굴 · 3D 관찰"
       : world3D.area.equals("forest") ? "숲 내부 · 3D 관찰" : "한국 숲 · 3D 관찰", 20, 10);
     textSize(11);
-    text(world3D.followId >= 0 ? (world3D.firstPerson ? "1인칭 · 아래 버튼으로 3인칭 전환 · Esc 원래 시점" : "우클릭 회전 · 휠 거리 · Esc 원래 시점 · 아래 버튼 1인칭")
+    text(world3D.followId >= 0 ? (world3D.firstPerson ? "1인칭 · 아래 버튼으로 3인칭 전환 · Esc 원래 시점" : "우클릭/조이스틱 회전 · 휠 거리 · Esc 복귀")
       : "왼쪽 이동 · 오른쪽 회전 · 휠 확대 · T 동물 미리보기", 20, 43);
     controls.drawToolbar();
     dashboard.drawSmallPyramid(snapshot);
@@ -265,6 +265,11 @@ class SimulationView {
         : "입체 모델 · " + speciesNames[selected.species.ordinal()]);
     if (selected != null) {
       note += caveIds.contains(selected.id) ? " · 동굴 안" : "";
+    }
+    if(joystickCamera!=null) {
+      textSize(10);fill(joystickCamera.fresh()?color(55,106,73):color(146,102,60));
+      text(joystickCamera.statusText(),920,653);
+      textSize(12);fill(91,101,87);
     }
     text(note, 920, 672);
     drawFollowButton(selected);

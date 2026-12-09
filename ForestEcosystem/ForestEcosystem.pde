@@ -5,6 +5,7 @@ final ForestTerrain forestTerrain = new ForestTerrain();
 ViewDataSource viewDataSource;
 SimulationView simulationView;
 SimulationDataSource simulationDataSource;
+JoystickCamera joystickCamera;
 
 void setup() {
   size(1200, 740, P3D);
@@ -16,6 +17,8 @@ void setup() {
   simulationView = new SimulationView(this, scene);
   simulationDataSource = new SimulationDataSource();
   connectViewDataSource(simulationDataSource, "실제 시뮬레이션 · 3D 관찰");
+  joystickCamera=new JoystickCamera(this);
+  joystickCamera.connect();
 }
 
 // A가 ViewDataSource를 구현한 어댑터를 전달하면 같은 표시 경로를 사용한다.
@@ -26,6 +29,7 @@ void connectViewDataSource(ViewDataSource source, String label) {
 
 void draw() {
   if (viewDataSource == simulationDataSource) simulationDataSource.advanceToNow();
+  joystickCamera.update(simulationView.world3D,simulationView.weatherPanel.isOpen());
   simulationView.render(viewDataSource.snapshot(), viewDataSource);
 }
 
@@ -47,6 +51,10 @@ void mouseWheel(MouseEvent event) {
 }
 
 void keyPressed() {
+  if(key==CODED && keyCode==java.awt.event.KeyEvent.VK_F9) {
+    if(joystickCamera!=null)joystickCamera.connect();
+    return;
+  }
   if (key == ESC) {
     // Processing의 기본 Esc 종료 동작을 취소한다.
     key = 0;
